@@ -18,7 +18,7 @@
 .hero.hero-events h1{margin:0;font-size:clamp(30px,4vw,42px);letter-spacing:-.035em;line-height:1.12}
 .hero-events + .work{margin-top:14px}
 .scan-panel{margin-top:8px;min-width:0}
-.scan-panel[hidden]{display:none}
+.scan-panel[hidden],.event-filters label[hidden]{display:none}
 .hero .scan-panel #scan-status{font-size:13px;color:var(--muted)}
 .scan-panel details{margin:0}
 .scan-panel summary{display:list-item;min-height:44px;padding:10px 0;font-weight:650}
@@ -506,7 +506,16 @@ const emptyAccountState = () => ({decks:[], customEvents:[], snapshots:{}, playE
 let state = emptyAccountState();
 let scope = "local";
 const eventCategories = ["Competitive","Casual"];
-const eventCategory = item => item.category || "Competitive";
+function eventCategory(item) {
+  const title = item.title || "";
+  const label = title+" "+(item.kind || "");
+  if (/\b(?:casual|social|practice|playtest|trial run)\b/i.test(title)) return "Casual";
+  const premier = /\b(?:rcqs?|rcs|regional championships?|store champs?(?:ionships?)?|qualifiers?|pro tours?|world championships?|spotlight series|eternal weekend|grand prix|competitive rel|win[- ]a[- ](?:box|case))\b/i;
+  if (premier.test(label)) return "Competitive";
+  if (item.scope==="major") return item.category || "Competitive";
+  if (/\b(?:fnm|friday night magic|weekly|fortnightly|standard showdown|prerelease)\b/i.test(title)) return "Casual";
+  return /\b(?:tournament|championships?|competitive rules enforcement)\b/i.test(title) ? "Competitive" : "Casual";
+}
 let category = "Competitive";
 let filter = "All formats";
 let metaFormat = "Standard";
@@ -761,6 +770,8 @@ async function refreshPageData(kind, initial = false) {
       if (focused===control || !app.contains(focused)) {
         render();
         if (focused===control) app.querySelector('[data-action="refresh-'+kind+'"]').focus();
+      } else if (focused.closest(".event-filters")) {
+        render();
       } else {
         const id = focused.id;
         const {action, id: actionId} = focused.dataset;
@@ -820,10 +831,19 @@ function showEvents() {
     .sort((a,b)=>(a.start||localDate(a.date)).localeCompare(b.start||localDate(b.date)));
   const filterSelect = (label,id,values,selected) => '<label>'+label+'<select id="'+id+'" aria-controls="event-results">'+options(values,selected)+'</select></label>';
   const filters = filterSelect("Region","event-region",[homeRegionLabel(),"Major events"],scope==="local"?homeRegionLabel():"Major events")+
-    (scope==="local"?filterSelect("Play type","event-category",["All play types",...eventCategories],category):"")+
+    filterSelect("Play type","event-category",eventCategories,category)+
     filterSelect("Format","event-format",["All formats",...eventFormats],filter);
   const resultType = scope==="local" && category!=="All play types" ? category.toLowerCase()+" " : "";
-  app.innerHTML = '<div class="event-filters" role="group" aria-label="Event filters">'+filters+'</div>'+
+  if (!app.querySelector("#event-results")) {
+    app.innerHTML = '<div class="event-filters" role="group" aria-label="Event filters">'+filters+'</div><section id="event-results"></section>';
+  }
+  const regionOption = app.querySelector("#event-region option");
+  regionOption.textContent = regionOption.value = homeRegionLabel();
+  app.querySelector("#event-region").value = scope==="local" ? homeRegionLabel() : "Major events";
+  app.querySelector("#event-category").parentElement.hidden = scope!=="local";
+  app.querySelector("#event-category").value = category;
+  app.querySelector("#event-format").value = filter;
+  app.querySelector("#event-results").outerHTML =
     '<section class="stack" id="event-results" aria-labelledby="event-results-title">'+
     '<div class="event-results-heading"><div><h2 id="event-results-title">Upcoming events</h2><p class="small muted">'+listings.length+' '+(listings.length===1?"event":"events")+'</p></div></div>'+
     (scope==="local" && listings.some(venueAddress) ? '<div class="trip-tools">'+
@@ -1406,13 +1426,9 @@ app.addEventListener("change",event=>{
   if (["event-region","event-category","event-format"].includes(id)) {
     if (id==="event-region") { scope=value==="Major events"?"major":"local"; filter="All formats"; }
     if (id==="event-category") category=value;
-    if (id==="event-format") {
-      filter=value;
-      if (filter==="Commander" || filter==="cEDH") category="All play types";
-    }
+    if (id==="event-format") filter=value;
     showEvents();
     placeAccountSync();
-    document.getElementById(id).focus();
     return;
   }
   if (!["meta-format","meta-window","meta-rank-by"].includes(id)) return;
