@@ -1,14 +1,14 @@
 # Magic Dash
 
-Magic Dash tracks Brisbane and major Magic: The Gathering events, personal decks, match results, metagame snapshots, and Australian singles.
+Magic Dash tracks Brisbane and major Magic: The Gathering events, personal decks, match results and metagame snapshots.
 
 ## Install on iPhone
 
-Open [magicdash.app](https://magicdash.app/) in Safari and choose **Share → Add to Home Screen**. Enable **Open as Web App** if shown, then tap **Add**. Open Magic Dash from its Home Screen icon and sign in to load your synced decks, matches and watchlist. Live data and account sync require internet access.
+Open [magicdash.app](https://magicdash.app/) in Safari and choose **Share → Add to Home Screen**. Enable **Open as Web App** if shown, then tap **Add**. Open Magic Dash from its Home Screen icon and sign in to load your synced decks and matches. Live data and account sync require internet access.
 
 ## Run locally
 
-Open `index.html` in a browser. The frontend has no build step. Scryfall card lookup and links to external sources require an internet connection. Find Cards opens the results for the entered card directly at each store and can save a local watchlist without a scanner connection.
+Open `index.html` in a browser. The frontend has no build step. Scryfall card lookup and links to external sources require an internet connection.
 
 ## Source and data
 
@@ -38,7 +38,7 @@ npx wrangler deploy
 npx wrangler secret put WATCH_KEY
 ```
 
-Generate a random key of at least 24 characters. In Find Cards, open **Live scanner settings**, enter the deployed Worker HTTPS URL and the key, and choose **Connect scanner**. The same key on both devices opens the same private watchlist. Store the key in a password manager. Set `DASH_ORIGINS` before deploying if you host the frontend on another origin.
+Generate a random key of at least 24 characters. Store the key in a password manager. Set `DASH_ORIGINS` before deploying if you host the frontend on another origin.
 
 Optional eBay results require production Browse API access and the Worker secrets `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`. The public repo and browser need neither eBay secret.
 
