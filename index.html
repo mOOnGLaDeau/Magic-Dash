@@ -316,6 +316,7 @@ dialog h2 {margin-bottom:4px}
 }
 .past-event > summary {padding:12px;min-height:44px;cursor:pointer;font-weight:650;border-bottom:1px solid var(--line)}
 .past-event > summary span {margin-inline-start:8px}
+.event-picker{flex:1;min-width:0;position:relative}.event-picker[hidden]{display:none}.event-picker summary{cursor:pointer;min-height:44px;padding:5px}.event-picker summary small,.event-picker summary strong{display:block}.event-picker>div{position:absolute;z-index:10;top:100%;left:0;min-width:100%;width:max-content;max-width:80vw;background:var(--inset);border:1px solid var(--line);max-height:45vh;overflow:auto}.event-picker:last-child>div{left:auto;right:0}.event-picker button{display:block;width:100%;text-align:left;min-height:44px}.event-picker button[aria-pressed=true]{font-weight:bold}
 </style>
 </head>
 <body>
@@ -510,11 +511,11 @@ function eventCategory(item) {
   const title = item.title || "";
   const label = title+" "+(item.kind || "");
   if (/\b(?:casual|social|practice|playtest|trial run)\b/i.test(title)) return "Casual";
-  const premier = /\b(?:rcqs?|rcs|regional championships?|store champs?(?:ionships?)?|qualifiers?|pro tours?|world championships?|spotlight series|eternal weekend|grand prix|competitive rel|win[- ]a[- ](?:box|case))\b/i;
-  if (premier.test(label)) return "Competitive";
-  if (item.scope==="major") return item.category || "Competitive";
-  if (/\b(?:fnm|friday night magic|weekly|fortnightly|standard showdown|prerelease)\b/i.test(title)) return "Casual";
-  return /\b(?:tournament|championships?|competitive rules enforcement)\b/i.test(title) ? "Competitive" : "Casual";
+  if (item.kind==="Personal listing" && eventCategories.includes(item.category)) return item.category;
+  if (/\b(?:rcqs?|rcs?|regional (?:championships?|qualifiers?)|store champ(?:s|ionships?)|pro tours?|world championships?|spotlight series|eternal weekend|grand prix|national championships?)\b/i.test(label) ||
+      /\bsuper series\b.*\b(?:qualifier|finals?)\b/i.test(label)) return "Competitive";
+  if (/\b(?:tournament|championship|qualifier|league|prerelease|showdown|win[- ]a[- ](?:box|case))\b/i.test(label)) return "";
+  return /\b(?:weekly|fortnightly|fnm|friday night magic|game nights?|commander (?:nights?|party)|open play|casual|social)\b/i.test(label) ? "Casual" : "";
 }
 let category = "Competitive";
 let filter = "All formats";
@@ -806,7 +807,7 @@ function showRecentNews(now) {
   const oldest = new Date(currentDate+"T00:00:00Z");
   oldest.setUTCDate(oldest.getUTCDate()-6);
   const cutoff = oldest.toISOString().slice(0,10);
-  const added = eventListings().filter(item=>item.scope==="local" && listingCountry(item)===homeCountry() && eventCategory(item)==="Competitive" &&
+  const added = eventListings().filter(item=>item.scope==="local" && listingCountry(item)===homeCountry() && eventCategory(item)===category && (filter==="All formats" || eventFormat(item.format,item.title)===filter) && isUpcoming(item,now) &&
     dateKey(item.discoveredOn) && item.discoveredOn>=cutoff && item.discoveredOn<=currentDate).sort((a,b)=>
     b.discoveredOn.localeCompare(a.discoveredOn) || eventDate(a).localeCompare(eventDate(b)));
   scanStatus.hidden = added.length > 0;
@@ -824,25 +825,28 @@ function showEvents() {
   const now = Date.now();
   showRecentNews(now);
   const listings = eventListings()
-    .filter(item=>(scope==="major" ? item.scope==="major" : listingCountry(item)===homeCountry() &&
+    .filter(item=>(scope==="major" ? item.scope==="major" && eventCategory(item)==="Competitive" : listingCountry(item)===homeCountry() &&
       (item.scope==="local" || Boolean(homeAddress.country)) && (category==="All play types" || eventCategory(item)===category)) &&
       (filter==="All formats" || eventFormat(item.format,item.title)===filter) &&
       isUpcoming(item,now))
     .sort((a,b)=>(a.start||localDate(a.date)).localeCompare(b.start||localDate(b.date)));
-  const filterSelect = (label,id,values,selected) => '<label>'+label+'<select id="'+id+'" aria-controls="event-results">'+options(values,selected)+'</select></label>';
-  const filters = filterSelect("Region","event-region",[homeRegionLabel(),"Major events"],scope==="local"?homeRegionLabel():"Major events")+
-    filterSelect("Play type","event-category",eventCategories,category)+
-    filterSelect("Format","event-format",["All formats",...eventFormats],filter);
-  const resultType = scope==="local" && category!=="All play types" ? category.toLowerCase()+" " : "";
+  const resultType = scope==="local" ? category.toLowerCase()+" " : "";
   if (!app.querySelector("#event-results")) {
-    app.innerHTML = '<div class="event-filters" role="group" aria-label="Event filters">'+filters+'</div><section id="event-results"></section>';
+    const picker = (id,label) => '<details class="event-picker" name="event-picker" id="'+id+'"><summary><small>'+label+'</small><strong></strong></summary><div></div></details>';
+    app.innerHTML = '<div class="event-filters" role="group" aria-label="Event filters">'+picker("event-region","Region")+picker("event-category","Play type")+picker("event-format","Format")+'</div><section id="event-results"></section>';
   }
-  const regionOption = app.querySelector("#event-region option");
-  regionOption.textContent = regionOption.value = homeRegionLabel();
-  app.querySelector("#event-region").value = scope==="local" ? homeRegionLabel() : "Major events";
-  app.querySelector("#event-category").parentElement.hidden = scope!=="local";
-  app.querySelector("#event-category").value = category;
-  app.querySelector("#event-format").value = filter;
+  const syncPicker = (id,choices,value) => {
+    const picker = document.getElementById(id);
+    const summary = picker.querySelector("strong");
+    if (summary.textContent !== value) summary.textContent = value;
+    const menu = picker.querySelector("div");
+    const markup = choices.map(choice=>'<button type="button" aria-pressed="'+(choice===value)+'">'+escapeText(choice)+'</button>').join("");
+    if (menu.dataset.markup !== markup) { menu.innerHTML = markup; menu.dataset.markup = markup; }
+  };
+  syncPicker("event-region",[homeRegionLabel(),"Major events"],scope==="local"?homeRegionLabel():"Major events");
+  document.getElementById("event-category").hidden = scope!=="local";
+  syncPicker("event-category",eventCategories,category);
+  syncPicker("event-format",["All formats",...eventFormats],filter);
   app.querySelector("#event-results").outerHTML =
     '<section class="stack" id="event-results" aria-labelledby="event-results-title">'+
     '<div class="event-results-heading"><div><h2 id="event-results-title">Upcoming events</h2><p class="small muted">'+listings.length+' '+(listings.length===1?"event":"events")+'</p></div></div>'+
@@ -1421,16 +1425,20 @@ app.addEventListener("click",event=>{
 app.addEventListener("toggle",event=>{
   if (event.target.id==="play-decks" && event.target.isConnected) playDecksOpen = event.target.open;
 },true);
+app.addEventListener("click",event=>{
+  const choice = event.target.closest(".event-picker button");
+  if (!choice) return;
+  const picker = choice.closest("details");
+  const value = choice.textContent;
+  picker.open = false;
+  picker.querySelector("summary").focus({preventScroll:true});
+  if (picker.id==="event-region") { scope=value==="Major events"?"major":"local"; filter="All formats"; }
+  if (picker.id==="event-category") category=value;
+  if (picker.id==="event-format") filter=value;
+  showEvents();
+});
 app.addEventListener("change",event=>{
   const {id,value} = event.target;
-  if (["event-region","event-category","event-format"].includes(id)) {
-    if (id==="event-region") { scope=value==="Major events"?"major":"local"; filter="All formats"; }
-    if (id==="event-category") category=value;
-    if (id==="event-format") filter=value;
-    showEvents();
-    placeAccountSync();
-    return;
-  }
   if (!["meta-format","meta-window","meta-rank-by"].includes(id)) return;
   if (id==="meta-format") metaFormat = value;
   else if (id==="meta-rank-by") metaRankBy = value;
