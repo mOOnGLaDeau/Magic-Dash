@@ -15,7 +15,7 @@ export function parseVaultEvent(html, handle, discoveredOn) {
   const namedFormat = commanderFormat(title);
   const isCedh = namedFormat==="cEDH";
   const isCompetitive = isCedh || competitive.test(title);
-  if (!namedFormat && (!isCompetitive || formatNames.size!==1 || /\b(sealed|draft|limited)\b/i.test(title))) return null;
+  if (!namedFormat && (formatNames.size!==1 || /\b(sealed|draft|limited)\b/i.test(title))) return null;
   const text = plain(html);
   const venue = text.match(/Event Location:\s*(Vault Games (?:Brisbane City|Clayfield))\b/i)?.[1];
   const date = text.match(/Date\s*&\s*Time of Event:\s*(\d{1,2}):(\d{2})\s*([ap]m)\s+(\d{1,2})\s+([a-z]+)\s+(\d{4})\b/i);
@@ -28,7 +28,7 @@ export function parseVaultEvent(html, handle, discoveredOn) {
   if (new Date(Date.UTC(+year,monthIndex,+day)).toISOString().slice(0,10)!==dayKey) return null;
   const time = two(+hour%12+(meridiem.toLowerCase()==="pm"?12:0))+":"+minute;
   const format = namedFormat || [...formatNames][0].replace(/\b[a-z]/g,letter=>letter.toUpperCase());
-  const kind = /store championship/i.test(title) ? "Store Championship" : /win[- ]a[- ]box/i.test(title) ? "Win-a-box" : /rcq|regional championship qualifier/i.test(title) ? "RCQ" : isCedh ? "cEDH" : "Commander night";
+  const kind = /store championship/i.test(title) ? "Store Championship" : /win[- ]a[- ]box/i.test(title) ? "Win-a-box" : /rcq|regional championship qualifier/i.test(title) ? "RCQ" : isCedh ? "cEDH" : namedFormat ? "Commander night" : "Store event";
   return {id:"scan-vault-"+handle,scope:"local",category:isCompetitive ? "Competitive" : "Casual",kind,title,venue,format,
     start:dayKey+"T"+time+":00+10:00",discoveredOn,url:vault+"/products/"+handle};
 }
@@ -40,7 +40,7 @@ function playmantisEvents(html, day) {
     const name = handle.replaceAll("-"," ");
 
     const label = plain(body);
-    const format = commanderFormat(label+" "+name);
+    const format = commanderFormat(label+" "+name) || (/\bstandard\b/i.test(name) && /\b(mtg|magic|showdown)\b/i.test(label+" "+name) ? "Standard" : "");
     if (!format) continue;
     const date = /\b(Sun|Mon|Tue|Wed|Thu|Fri|Sat),?\s+(\w{3})\s+(\d{1,2})\b.*?\b(\d{1,2}):(\d{2})\s*([AP]M)\b/i.exec(label);
     if (!date) continue;
@@ -80,7 +80,7 @@ export async function refreshEvents(data, now=new Date()) {
     }
     for (const [,handle] of page.value.matchAll(/href=["'][^"'<>]*?\/products\/([a-z0-9-]+)(?=[?"'#])/gi)) {
       const label = handle.replaceAll("-"," ");
-      if (commanderFormat(label) || competitive.test(label) && /\b(?:standard|modern|legacy|7 point highlander)\b/i.test(label)) handles.add(handle);
+      if (commanderFormat(label) || /\b(?:standard|modern|legacy|7 point highlander)\b/i.test(label)) handles.add(handle);
     }
   }
   if (handles.size>8) issues.push("Checked 8 of "+handles.size+" candidate listings (scan limit).");

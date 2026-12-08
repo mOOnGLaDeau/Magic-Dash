@@ -453,14 +453,23 @@ let zone = deviceZone;
 let homeAddress = {};
 const countryNames = new Intl.DisplayNames(["en"],{type:"region"});
 const homeCountry = () => homeAddress.country || "AU";
-const homeRegionLabel = () => homeAddress.country ? countryNames.of(homeCountry()) : "Brisbane";
+const homeRegionLabel = () => homeAddress.city || "Brisbane";
+const eventRegion = () => homeAddress.city ? Object.fromEntries(["city","region","postcode","country"].map(k=>[k,homeAddress[k] || ""])) : null;
+const brisbaneEvents = () => !eventRegion() || (homeCountry()==="AU" && (/\bbrisbane\b/i.test(homeAddress.city) || /^4[01]\d{2}$/.test(homeAddress.postcode)));
+
 
 function applyAccountLocation(user) {
   const address = user?.user_metadata?.address;
   const previousCountry = homeCountry();
   const next = address && typeof address === "object" && /^[A-Z]{2}$/.test(address.country) ? address : {};
   if (JSON.stringify(homeAddress) !== JSON.stringify(next)) {
+    const previousRegion = JSON.stringify(eventRegion());
     homeAddress = next;
+    if (previousRegion !== JSON.stringify(eventRegion())) {
+      liveEvents = [];
+      refreshStatus.events = {};
+      void refreshPageData("events",true);
+    }
     driveEstimates.clear();
     tripStatus = "";
     tripRequest++;
@@ -514,7 +523,10 @@ function eventCategory(item) {
   if (item.kind==="Personal listing" && eventCategories.includes(item.category)) return item.category;
   if (/\b(?:rcqs?|rcs?|regional (?:championships?|qualifiers?)|store champ(?:s|ionships?)|pro tours?|world championships?|spotlight series|eternal weekend|grand prix|national championships?)\b/i.test(label) ||
       /\bsuper series\b.*\b(?:qualifier|finals?)\b/i.test(label)) return "Competitive";
+  if (/\b(?:standard showdown|fnm|friday night magic|weekly play|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?: night)? standard)\b/i.test(label) && !/\b(?:qualifier|championship|win[- ]a[- ]box)\b/i.test(label)) return "Casual";
   if (/\b(?:tournament|championship|qualifier|league|prerelease|showdown|win[- ]a[- ](?:box|case))\b/i.test(label)) return "";
+  if (item.id?.startsWith("wizards-") && item.kind==="Store event" && item.format==="Standard" &&
+      /^(?:mtg\s*[-:]?\s*)?standard(?:\s+(?:constructed|night|magic))?$/i.test(title.trim())) return "Casual";
   return /\b(?:weekly|fortnightly|fnm|friday night magic|game nights?|commander (?:nights?|party)|open play|casual|social)\b/i.test(label) ? "Casual" : "";
 }
 let category = "Competitive";
@@ -719,7 +731,7 @@ const eventProduct = item => {
   return url?.hostname === "vaultgames.com.au" ? url.pathname.match(/\/products\/([a-z0-9-]+)\/?$/i)?.[1] : undefined;
 };
 const eventListings = () => {
-  const existing = [...events,...scheduledEvents,...state.customEvents];
+  const existing = [...events.filter(e=>e.scope!=="local" || brisbaneEvents()),...(brisbaneEvents()?scheduledEvents:[]),...state.customEvents];
   const products = new Set(existing.map(eventProduct).filter(Boolean));
   const ids = new Set(existing.map(item=>item.id));
   return [...existing,...liveEvents.filter(item=>!ids.has(item.id) && !products.has(eventProduct(item)))];
@@ -752,7 +764,10 @@ async function refreshPageData(kind, initial = false) {
   try {
     let checkedAt, partial, issues;
     if (kind==="events") {
-      const scan = await window.MagicDashTools.loadEvents();
+      const region = eventRegion();
+      const scan = await window.MagicDashTools.loadEvents(region);
+      if (refreshStatus.events!==status) return;
+      if (region && JSON.stringify(scan.region)!==JSON.stringify(region)) throw Error();
       if (!Array.isArray(scan.events) || !Number.isFinite(Date.parse(scan.checkedAt))) throw Error();
       liveEvents = readScheduledEvents(scan);
       ({checkedAt,partial,issues} = scan);
@@ -784,7 +799,7 @@ async function refreshPageData(kind, initial = false) {
       }
     }
   } catch {
-    status.message = initial ? "" : kind==="events" ? "Event refresh unavailable. Showing saved events." : "Metagame refresh unavailable. Showing saved data.";
+    status.message = kind==="events" ? "Event refresh unavailable. Check the Wizards locator below." : initial ? "" : "Metagame refresh unavailable. Showing saved data.";
   } finally {
     status.busy = false;
     updateControls();
@@ -853,9 +868,10 @@ function showEvents() {
     (scope==="local" && listings.some(venueAddress) ? '<div class="trip-tools">'+
       '<p class="small muted" id="trip-info">Uses your approximate device location with <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS</a> for routing · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Fix the map</a></p><p class="small muted" id="trip-status" role="status">'+escapeText(tripStatus)+'</p></div>' : "")+
     '<p class="small" id="compete-status" role="status"></p>'+
-    (scope==="local" && homeCountry()==="AU" ? refreshControls("events","Look for new events") : "")+
+    (scope==="local" ? refreshControls("events","Look for new events")+link("https://locator.wizards.com/search?"+new URLSearchParams({searchType:"magic-events",distance:"25",query:eventRegion()?[homeAddress.city,homeAddress.region,homeAddress.postcode,countryNames.of(homeCountry())].filter(Boolean).join(", "):"Brisbane QLD, Australia"}),"Wizards Event Locator") : "")+
     (listings.map(eventCard).join("") || '<div class="empty"><h3>No verified upcoming '+resultType+(filter==="All formats"?"":escapeText(filter)+" ")+'listings</h3><p class="muted">Try another filter.</p></div>')+
-    (scope==="local" && homeCountry()==="AU" && category!=="Competitive" && filter==="Commander" ?
+    (scope==="local" && brisbaneEvents() && category==="Casual" && ["Standard","All formats"].includes(filter) ? '<aside class="panel"><h3>Weekly Standard at Raptor Games</h3><p>Wynnum · Tuesdays and Fridays at 7 pm. Check the store schedule for changes.</p>'+link("https://raptorgames.com/pages/weekly-magic-the-gathering-standard-tournaments-brisbane","Store schedule")+ "</aside>" : "")+
+    (scope==="local" && brisbaneEvents() && category!=="Competitive" && filter==="Commander" ?
       '<aside class="panel"><h3>Regular Brisbane Commander nights</h3><p class="small muted">Vault lists Monday and Tuesday nights in Brisbane City and Wednesday nights in Clayfield. Check with the store for availability on your date.</p><div class="actions">'+
       link("https://vaultgames.com.au/pages/mythic-commander-membership-qldbne","Brisbane City details")+link("https://vaultgames.com.au/pages/mythic-commander-membership-qldcly","Clayfield details")+'</div></aside>' : "")+'</section>';
   if (document.getElementById("trip-status") && !tripStatus) void estimateDrives();

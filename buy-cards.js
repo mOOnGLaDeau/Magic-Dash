@@ -370,7 +370,7 @@
     catch { return false; }
   }
 
-  const loadEvents=()=>api("/api/events",{signal:AbortSignal.timeout(12000)},false,publicScanner);
+  const loadEvents=region=>api("/api/events"+(region?"?"+new URLSearchParams(region):""),{signal:AbortSignal.timeout(55000)},false,publicScanner);
   const tools={renderBuy,recentTournaments,loadFeed,loadEvents,mergeWatchlists,feed:{}};
   window.MagicDashTools=tools;
 })();

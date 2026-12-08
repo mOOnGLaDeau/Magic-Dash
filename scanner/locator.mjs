@@ -24,14 +24,14 @@ export function locatorEvent(raw, day) {
   const tournament = /rcq|qualifier|championship|tournament|league/i.test([title,...(raw.tags || [])].join(" "));
   const casual = /\b(?:casual|social)\b/i.test(title) || (format==="Commander" && !tournament);
   return {id:"wizards-"+raw.id,title,format,venue:raw.organization.name,scope:"local",category:casual?"Casual":"Competitive",
-    kind:tournament?"Tournament":"Store event",start:local+"+10:00",discoveredOn:day,
+    kind:/\b(?:fnm|friday night magic|standard showdown|weekly)\b/i.test([title,...(raw.tags || [])].join(" ").replaceAll("_"," ")) ? "Weekly play" : tournament?"Tournament":"Store event",start:local+"+10:00",discoveredOn:day,
     url:locator+"/search?searchType=magic-events&eventId="+encodeURIComponent(raw.id)};
 }
 
-export async function scanLocator(saved,day) {
+export async function scanLocator(saved,day,query="Brisbane QLD, Australia") {
   const {decode} = await import("turbo-stream");
   for (let page=1;;page++) {
-    const params = new URLSearchParams({query:"Brisbane QLD, Australia",searchType:"magic-events",sortBy:"date",sortDirection:"Asc",distance:"25",page:String(page),pageSize:"100"});
+    const params = new URLSearchParams({query,searchType:"magic-events",sortBy:"date",sortDirection:"Asc",distance:"25",page:String(page),pageSize:"100"});
     const response = await read(locator+"/search.data?"+params);
     const {value,done} = await decode(response.body);
     await done;

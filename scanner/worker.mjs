@@ -2,6 +2,9 @@ import {cardKey,validCard,scanOffers} from "./catalog.mjs";
 import {refreshFeed} from "./feed.mjs";
 import {refreshEvents} from "./events.mjs";
 
+import {scanLocator} from "./locator.mjs";
+import {scanGoodGames} from "./goodgames.mjs";
+
 const watchPrefix="watch:";
 const resultPrefix="result:";
 const complete=new Set(["checked","limited coverage"]);
@@ -58,7 +61,28 @@ export default {
     const data=env.DASH_DATA;
     try {
       if (request.method==="GET" && url.pathname==="/api/feed") return json(await data.get("feed","json") || {});
-      if (request.method==="GET" && url.pathname==="/api/events") return json(await data.get("events","json") || {});
+      if (request.method==="GET" && url.pathname==="/api/events") {
+        if (!url.searchParams.has("city")) return json(await data.get("events","json") || {});
+        const region = Object.fromEntries(["city","region","postcode","country"].map(k=>[k,(url.searchParams.get(k)||"").trim()]));
+        if (!region.city || !/^[A-Z]{2}$/.test(region.country) || Object.values(region).some(v=>v.length>100)) return json({error:"Invalid region"},400);
+        const key = "region:"+JSON.stringify(region);
+        const cached = await data.get(key,"json");
+        if (cached) return json(cached);
+        const query = [region.city,region.region,region.postcode,new Intl.DisplayNames(["en"],{type:"region"}).of(region.country)].filter(Boolean).join(", ");
+        const day = new Date().toISOString().slice(0,10);
+        const rows = new Map();
+        const issues = [];
+        if (region.country==="AU" && (/\bbrisbane\b/i.test(region.city) || /^4[01]\d{2}$/.test(region.postcode))) {
+          const brisbane = await data.get("events","json");
+          for (const row of brisbane?.events || []) {
+            if (/^(scan-vault-|playmantis-)/.test(row.id) && row.start.slice(0,10)>=day) rows.set(row.id,row);
+          }
+        }
+        await Promise.all([scanLocator(rows,day,query).catch(()=>issues.push("Wizards Event Locator unavailable")),region.country==="AU" && scanGoodGames(rows,day,region).catch(()=>issues.push("Good Games calendar unavailable"))]);
+        const feed = {region,checkedAt:new Date().toISOString(),partial:!!issues.length,issues,events:[...rows.values()].map(row=>({...row,country:region.country}))};
+        await data.put(key,JSON.stringify(feed),{expirationTtl:issues.length?300:3600});
+        return json(feed);
+      }
       const offersRequest=request.method==="GET" && url.pathname==="/api/offers";
       if (!offersRequest && url.pathname!=="/api/watch") return json({error:"Unknown route"},404);
       const key=typeof env.WATCH_KEY==="string" ? env.WATCH_KEY.trim() : "";
