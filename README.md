@@ -47,3 +47,7 @@ Optional eBay results require production Browse API access and the Worker secret
 - The watchlist scanner checks in-stock AUD variants on the configured Shopify stores and listings on MTG Mate. Each Shopify store lookup checks up to three matching products. Stock counts appear when the seller publishes them. Scanner results for eBay are fixed-price offers filtered for Australia. Listed prices exclude shipping.
 - Up to 10 watched cards share one private watchlist. The first successful check at each store establishes a baseline. Subsequent checks show previously unseen listing IDs from checked sources.
 - The hourly Deck Tracker feed reads MTGGoldfish reference share, verified 180-day MTGDecks win rates, the official MTGO results index and selected large paper events from MTGDecks. Other time windows and Highlander use existing snapshots. The feed keeps the last verified data when an upstream site is unavailable or its layout changes.
+
+## Local Facebook announcements
+
+The Brisbane tracker links to local pages and the community group. To enable daily discovery of publicly indexed posts, set the optional Cloudflare Worker secret `BRAVE_SEARCH_API_KEY` to a Brave Search API subscription token. The scanner queries each source once per successful daily refresh when the tracker is used. Post publication dates do not establish tournament dates, so discovery links appear under Local Facebook announcements.

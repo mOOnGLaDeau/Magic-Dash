@@ -2,6 +2,7 @@ import {cardKey,validCard,scanOffers} from "./catalog.mjs";
 import {refreshFeed} from "./feed.mjs";
 import {refreshEvents} from "./events.mjs";
 
+import {facebookNews,facebookPages} from "./facebook.mjs";
 import {regionalFeed} from "./regional.mjs";
 import {scanLocator} from "./locator.mjs";
 import {scanGoodGames} from "./goodgames.mjs";
@@ -64,11 +65,12 @@ export default {
       if (request.method==="GET" && url.pathname==="/api/feed") return json(await data.get("feed","json") || {});
       if (request.method==="GET" && url.pathname==="/api/events") {
         if (url.searchParams.get("locator")==="brisbane50") {
-          const key="locator:brisbane:50:regional-v2";
+          const key="locator:brisbane:50:regional-v3";
           const cached=await data.get(key,"json");
           if (cached && Date.now()-Date.parse(cached.checkedAt)<(cached.partial?300000:3600000)) return json(cached);
           const day=new Date(Date.now()+36000000).toISOString().slice(0,10);
-          const feed=await regionalFeed(data,day,cached);
+          const [feed,facebook]=await Promise.all([regionalFeed(data,day,cached),facebookNews(data,env.BRAVE_SEARCH_API_KEY).catch(()=>({status:"partial",posts:[]}))]);
+          feed.facebook={...facebook,pages:facebookPages.map(([name,path])=>({name,url:"https://www.facebook.com/"+path+(path.startsWith("groups/")?"/?sorting_setting=CHRONOLOGICAL":"")}))};
           await data.put(key,JSON.stringify(feed),{expirationTtl:7*86400});
           return json(feed);
         }

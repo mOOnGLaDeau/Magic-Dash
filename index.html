@@ -724,6 +724,7 @@ function readScheduledEvents(scan) {
 }
 const scheduledEvents = readScheduledEvents();
 let liveEvents = [];
+let facebookNews;
 const eventProduct = item => {
   const url = safeUrl(item.url) && new URL(item.url);
   return url?.hostname === "vaultgames.com.au" ? url.pathname.match(/\/products\/([a-z0-9-]+)\/?$/i)?.[1] : undefined;
@@ -767,6 +768,7 @@ async function refreshPageData(kind, initial = false) {
       if (scan.locator!=="brisbane50") throw Error();
       if (!Array.isArray(scan.events) || !Number.isFinite(Date.parse(scan.checkedAt))) throw Error();
       liveEvents = readScheduledEvents(scan);
+      facebookNews = scan.facebook;
       ({checkedAt,partial,issues} = scan);
     } else {
       if (!await window.MagicDashTools.loadFeed()) throw Error();
@@ -865,6 +867,10 @@ function showEvents() {
       '<p class="small muted" id="trip-info">Uses your approximate device location with <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS</a> for routing · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Fix the map</a></p><p class="small muted" id="trip-status" role="status">'+escapeText(tripStatus)+'</p></div>' : "")+
     '<p class="small" id="compete-status" role="status"></p>'+
     (scope==="local" ? refreshControls("events","Look for new events")+link("https://locator.wizards.com/search?"+new URLSearchParams({searchType:"magic-events",distance:"50",query:"Brisbane, QLD 4000, Australia"}),"Wizards Event Locator") : "")+
+    (scope==="local" && facebookNews ? '<details class="panel"><summary>Local Facebook announcements</summary><p class="small muted">'+
+      (facebookNews.status==="manual"?"Open the local pages to check their latest announcements.":facebookNews.status==="partial"?"Some Facebook searches were unavailable. Check the pages below for updates.":facebookNews.posts.length?"Public posts matching the tracked event types. Check the post for the event date.":"No matching public posts found in the latest search.")+'</p>'+
+      facebookNews.posts.map(post=>'<p>'+link(post.url,post.name+" · "+post.title,"")+'</p>').join("")+
+      '<div class="actions">'+facebookNews.pages.map(page=>link(page.url,page.name)).join("")+'</div></details>' : "")+
     (listings.map(eventCard).join("") || '<div class="empty"><h3>No verified upcoming '+(filter==="All formats"?"":escapeText(filter)+" ")+'listings</h3><p class="muted">Try another filter.</p></div>')+'</section>';
   if (document.getElementById("trip-status") && !tripStatus) void estimateDrives();
 }
