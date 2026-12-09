@@ -2,7 +2,8 @@ import {cardKey,validCard,scanOffers} from "./catalog.mjs";
 import {refreshFeed} from "./feed.mjs";
 import {refreshEvents} from "./events.mjs";
 
-import {brisbaneQuery,scanLocator} from "./locator.mjs";
+import {regionalFeed} from "./regional.mjs";
+import {scanLocator} from "./locator.mjs";
 import {scanGoodGames} from "./goodgames.mjs";
 
 const watchPrefix="watch:";
@@ -63,21 +64,11 @@ export default {
       if (request.method==="GET" && url.pathname==="/api/feed") return json(await data.get("feed","json") || {});
       if (request.method==="GET" && url.pathname==="/api/events") {
         if (url.searchParams.get("locator")==="brisbane50") {
-          const key="locator:brisbane:50:v1";
+          const key="locator:brisbane:50:regional-v2";
           const cached=await data.get(key,"json");
-          if (cached && Date.now()-Date.parse(cached.checkedAt)<3600000) return json(cached);
-          const checkedAt=new Date().toISOString();
+          if (cached && Date.now()-Date.parse(cached.checkedAt)<(cached.partial?300000:3600000)) return json(cached);
           const day=new Date(Date.now()+36000000).toISOString().slice(0,10);
-          const rows=new Map();
-          try { await scanLocator(rows,day,brisbaneQuery,"50"); }
-          catch (error) {
-            if (!cached) throw error;
-            return json({...cached,partial:true,issues:["Wizards Event Locator unavailable; showing the previous scan"]});
-          }
-          const previous=new Map((cached?.events || []).map(row=>[row.id,row.discoveredOn]));
-          const events=[...rows.values()].filter(row=>["Store Championship","Regional Championship Qualifier","Standard Showdown"].includes(row.kind))
-            .map(row=>({...row,discoveredOn:previous.get(row.id) || day}));
-          const feed={locator:"brisbane50",checkedAt,events};
+          const feed=await regionalFeed(data,day,cached);
           await data.put(key,JSON.stringify(feed),{expirationTtl:7*86400});
           return json(feed);
         }

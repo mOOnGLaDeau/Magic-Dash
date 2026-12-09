@@ -1,0 +1,135 @@
+import {read} from "./catalog.mjs";
+import {plain} from "./feed.mjs";
+import {scanLocator,brisbaneQuery} from "./locator.mjs";
+
+const venues=[
+  ["Good Games Strathpine",/good games.*strathpine|strathpine.*good games/i],
+  ["Vault Games Clayfield",/vault.*clayfield|clayfield.*vault/i],
+  ["Vault Games Brisbane City",/vault.*brisbane city/i],
+  ["MTG MATE Banyo",/mtg\s*mate/i],
+  ["Raptor Games Wynnum",/raptor games/i],
+  ["CTC Games Sumner",/ctc games/i],
+  ["Playmantis Annerley",/playmantis/i]
+];
+const sources=[
+  ["TavernFinder","https://tavernfinder.com/en/venues/good-games-strathpine","Good Games Strathpine"],
+  ["StayHappening","https://stayhappening.com/e/mtg-anz-super-series-cycle-15-four-slot-rcq-E2IT071M7UF","Good Games Strathpine"],
+  ["Oazis","https://oazis.app/en/whats-on/clayfield",""],
+  ["MTG MATE","https://www.mtgmate.com.au/pages/events","MTG MATE Banyo"],
+  ["TryBooking","https://www.trybooking.com/book/search?aid=253083","MTG MATE Banyo"],
+  ["Raptor Games","https://raptorgames.com/pages/brisbane-events","Raptor Games Wynnum"],
+  ["ANZ Super Series","https://anzmtg.com.au/",""]
+];
+const norm=s=>s.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+const venueName=s=>venues.find(([,re])=>re.test(s))?.[0];
+const priority=name=>["TryBooking","MTG MATE","Raptor Games","Vault Games","Good Games","ANZ Super Series","Wizards","TavernFinder","Oazis","StayHappening"].indexOf(name);
+function type(s){
+  if (/\b(rcqs?|regional championship qualifiers?|(?:anz (?:mtg )?super series|store) qualifier)\b/i.test(s)) return "Regional Championship Qualifier";
+  if (/\bstore champ(?:s|ionships?)\b/i.test(s)) return "Store Championship";
+  if (/\bstandard showdown\b/i.test(s)) return "Standard Showdown";
+}
+const dateOf=row=>row.date || new Date(Date.parse(row.start)+36000000).toISOString().slice(0,10);
+function listing(title,venue,when,url,source,day){
+  const kind=type(title);
+  const formats=["Standard","Pioneer","Modern","Legacy","Sealed","Commander"].filter(f=>new RegExp("\\b"+f+"\\b","i").test(title));
+  if (!kind || !venue || formats.length!==1 || !when || !/^https:\/\//.test(url)) return;
+  const date=when.slice(0,10);
+  if (!/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(Date.parse(when)) || date<day) return;
+  const timed=when.length>10;
+  return {id:"regional-"+encodeURIComponent(url)+"-"+date,title,kind,venue,format:formats[0],scope:"local",category:kind==="Standard Showdown"?"Casual":"Competitive",...(timed?{start:when}:{date}),url,source,discoveredOn:day};
+}
+export function pageEvents(html,[source,base,fixed],day){
+  const rows=[];
+  function add(title,place,when,href,registration){
+    if (!href) return;
+    let url; try {url=new URL(href.replaceAll("&amp;","&"),base)} catch {return}
+    const venue=venueName(place) || fixed;
+    const row=listing(title,venue,when,url.href,source,day);
+    if(row)rows.push({...row,...(registration?{registration}:{})});
+  }
+  function visit(x){
+    if(Array.isArray(x)){x.forEach(visit);return}
+    if(!x || typeof x!=="object")return;
+    if(x["@graph"])visit(x["@graph"]);
+    if(![].concat(x["@type"]||[]).some(t=>/Event$/.test(t)) || /Cancelled|Postponed/i.test(x.eventStatus||""))return;
+    let when=x.startDate;
+    if(typeof when!=="string")return;
+    if(/T/.test(when) && !/(Z|[+-]\d\d:\d\d)$/i.test(when))when+="+10:00";
+    const title=x.name || "";
+    const declared=plain(String(x.description || "")).match(/\bFormat\s*:\s*(Standard|Pioneer|Modern|Legacy|Sealed|Commander)\b/i)?.[1];
+    const offer=[].concat(x.offers || []).find(o=>typeof o?.url==="string" && /^https:\/\/(?:www\.)?(?:trybooking\.com|mtgmate\.com\.au|raptorgames\.com|vaultgames\.com\.au|goodgames\.com\.au)\//i.test(o.url));
+    add(title+(declared?" · "+declared:""),x.location?.name || title,when,x.url || base,offer?.url);
+  }
+  for(const [,data] of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){
+    try{visit(JSON.parse(data))}catch{}
+  }
+  for(const [,href,body] of html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)){
+    const label=plain(body);
+    if(!type(label) || /pok.mon|lorcana|yu-gi-oh/i.test(label))continue;
+    const date=(label+" "+href).match(/\b(20\d\d-\d\d-\d\d)\b/)?.[1];
+    if(!date)continue;
+    const clock=label.match(/\b(\d{1,2}):(\d\d)\s*(AM|PM)?/i);
+    const hour=clock && (clock[3]?Number(clock[1])%12+(/pm/i.test(clock[3])?12:0):Number(clock[1]));
+    add(label,label,clock?date+"T"+String(hour).padStart(2,"0")+":"+clock[2]+":00+10:00":date,href);
+  }
+  return rows;
+}
+async function scanPage(spec,day){
+  const [source,base]=spec;
+  const html=await (await read(base)).text();
+  const rows=pageEvents(html,spec,day);
+  if(source!=="ANZ Super Series")return rows;
+  const calendars=new Set();
+  for(const [,href] of html.matchAll(/href=["']([^"']*\/store-events\/?)["']/gi)){
+    const url=new URL(href,base);
+    if(url.origin===new URL(base).origin)calendars.add(url.href);
+  }
+  for(const url of [...calendars].sort((a,b)=>b.localeCompare(a,undefined,{numeric:true})).slice(0,2)){
+    rows.push(...pageEvents(await (await read(url)).text(),[source,url,""],day));
+  }
+  return rows;
+}
+export function mergeEvents(rows,old=[]){
+  const groups=new Map();
+  for(const row of rows){
+    if(!type(row.kind+" "+row.title))continue;
+    const key=[norm(venueName(row.venue)||row.venue),dateOf(row),row.format,type(row.kind+" "+row.title)].join("|");
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(row);
+  }
+  const result=[];
+  for(const group of groups.values()){
+    const times=[...new Set(group.filter(r=>r.start).map(r=>Date.parse(r.start)))];
+    const buckets=times.length>1?[...times.map(t=>group.filter(r=>r.start && Date.parse(r.start)===t)),group.filter(r=>!r.start)]:[group];
+    for(const bucket of buckets.filter(b=>b.length)){
+      bucket.sort((a,b)=>priority(a.source)-priority(b.source));
+      const first=bucket[0],timed=bucket.find(r=>r.start);
+      const previous=old.find(e=>bucket.some(r=>e.id===r.id || e.sources?.some(s=>s.url===r.url) && dateOf(e)===dateOf(r)));
+      const sources=[...new Map(bucket.map(r=>[r.url,{name:r.source,url:r.url}])).values()];
+      const registration=bucket.find(r=>r.registration)?.registration;
+      result.push({...first,registration,...(timed?{start:timed.start,date:undefined}:{}),kind:type(first.kind+" "+first.title),id:previous?.id || bucket.find(r=>r.source==="Wizards")?.id || first.id,discoveredOn:previous?.discoveredOn || first.discoveredOn,sources});
+    }
+  }
+  return result;
+}
+export async function regionalFeed(data,day,cached){
+  const issues=[], old=cached?.events || [];
+  const scans=[["Wizards",async()=>{
+    const map=new Map();await scanLocator(map,day,brisbaneQuery,"50");
+    return [...map.values()].filter(r=>type(r.kind)).map(r=>({...r,source:"Wizards"}));
+  }],...sources.map(spec=>[spec[0],()=>scanPage(spec,day)])];
+  const rows=(await Promise.all(scans.map(async([name,scan])=>{
+    try{return await scan()}catch{
+      issues.push(name+" unavailable");
+      return old.filter(r=>dateOf(r)>=day).flatMap(r=>(r.sources||[]).filter(s=>s.name===name).map(s=>({...r,source:name,url:s.url})));
+    }
+  }))).flat();
+  const local=await data.get("events","json");
+  for(const row of local?.events||[]){
+    const venue=venueName(row.venue);
+    if(!venue || !row.start || dateOf(row)<day)continue;
+    const source=row.id.startsWith("scan-vault-")?"Vault Games":row.id.startsWith("goodgames-")?"Good Games":undefined;
+    if(source && type(row.title+" "+row.kind))rows.push({...row,venue,source});
+  }
+  return {locator:"brisbane50",checkedAt:new Date().toISOString(),partial:!!issues.length,issues,events:mergeEvents(rows,old)};
+}

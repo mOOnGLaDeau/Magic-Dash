@@ -694,7 +694,8 @@ function eventCard(item) {
     (item.note ? '<p class="muted small">'+escapeText(item.note)+'</p>' : "")+
     (item.scope==="major" && !item.stream ? '<p class="muted small">Stream TBA</p>' : "")+
     '</div><div class="actions event-actions">'+
-    link(item.url,item.scope==="local"?"Event / registration ↗":"Event details ↗")+
+    (item.registration ? link(item.registration,"Register") : "")+
+    (item.sources?.length ? item.sources.map(({name,url},i)=>link(url,i===0?"Event details · "+name:name)).join(" ") : link(item.url,item.scope==="local"?"Event / registration ↗":"Event details ↗"))+
     link(item.stream,(item.streamLabel || (item.custom ? "Stream" : "Official stream channel"))+" ↗",item.start?"button primary":"button")+
     (competing?'<span class="tag competing">Competing</span><a class="button primary" href="#play/'+encodeURIComponent(item.id)+'">Open in Play</a>'+
       button("Stop competing","compete",item.id):button("Add to Play","compete",item.id))+
