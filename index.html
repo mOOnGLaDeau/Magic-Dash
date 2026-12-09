@@ -373,9 +373,9 @@ function commanderFormat(text) {
   return "";
 }
 const eventFormat = (value,title) => commanderFormat([title,value].join(" ")) || value;
-const locatorFormats = ["Standard","Pioneer","Modern","Legacy","Commander","Sealed"];
+const locatorFormats = ["Standard","Pioneer","Modern","Legacy","Commander","cEDH","Sealed"];
 const eventFormats = [...new Set([...formats,...locatorFormats,"cEDH"])];
-const programs = ["Store Championship","Standard Showdown","Regional Championship Qualifier"];
+const programs = ["Store Championship","Standard Showdown","Regional Championship Qualifier","Competitive Commander (cEDH)","Casual Commander"];
 let selectedProgram = "All event types";
 const wizards = "https://magic.wizards.com/en/news/announcements/magiccon-heads-to-japan-europe-and-the-us-in-2027";
 const twitch = "https://www.twitch.tv/magic";
@@ -514,6 +514,8 @@ let state = emptyAccountState();
 let scope = "local";
 const eventCategories = ["Competitive","Casual"];
 function eventCategory(item) {
+  const commander = commanderFormat([item.title,item.format].join(" "));
+  if (commander) return commander==="cEDH" ? "Competitive" : "Casual";
   const title = item.title || "";
   const label = title+" "+(item.kind || "");
   if (/\b(?:casual|social|practice|playtest|trial run)\b/i.test(title)) return "Casual";

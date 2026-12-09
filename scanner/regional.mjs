@@ -1,6 +1,6 @@
 import {read} from "./catalog.mjs";
 import {plain} from "./feed.mjs";
-import {scanLocator,brisbaneQuery} from "./locator.mjs";
+import {scanLocator,brisbaneQuery,commanderFormat} from "./locator.mjs";
 
 const venues=[
   ["Good Games Strathpine",/good games.*strathpine|strathpine.*good games/i],
@@ -22,8 +22,10 @@ const sources=[
 ];
 const norm=s=>s.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 const venueName=s=>venues.find(([,re])=>re.test(s))?.[0];
-const priority=name=>["TryBooking","MTG MATE","Raptor Games","Vault Games","Good Games","ANZ Super Series","Wizards","TavernFinder","Oazis","StayHappening"].indexOf(name);
+const priority=name=>["TryBooking","MTG MATE","Raptor Games","Vault Games","Good Games","Playmantis","ANZ Super Series","Wizards","TavernFinder","Oazis","StayHappening"].indexOf(name);
 function type(s){
+  const commander=commanderFormat(s);
+  if(commander)return commander==="cEDH"?"Competitive Commander (cEDH)":"Casual Commander";
   if (/\b(rcqs?|regional championship qualifiers?|(?:anz (?:mtg )?super series|store) qualifier)\b/i.test(s)) return "Regional Championship Qualifier";
   if (/\bstore champ(?:s|ionships?)\b/i.test(s)) return "Store Championship";
   if (/\bstandard showdown\b/i.test(s)) return "Standard Showdown";
@@ -31,12 +33,13 @@ function type(s){
 const dateOf=row=>row.date || new Date(Date.parse(row.start)+36000000).toISOString().slice(0,10);
 function listing(title,venue,when,url,source,day){
   const kind=type(title);
-  const formats=["Standard","Pioneer","Modern","Legacy","Sealed","Commander"].filter(f=>new RegExp("\\b"+f+"\\b","i").test(title));
+  const commander=commanderFormat(title);
+  const formats=commander?[commander]:["Standard","Pioneer","Modern","Legacy","Sealed","Commander"].filter(f=>new RegExp("\\b"+f+"\\b","i").test(title));
   if (!kind || !venue || formats.length!==1 || !when || !/^https:\/\//.test(url)) return;
   const date=when.slice(0,10);
   if (!/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(Date.parse(when)) || date<day) return;
   const timed=when.length>10;
-  return {id:"regional-"+encodeURIComponent(url)+"-"+date,title,kind,venue,format:formats[0],scope:"local",category:kind==="Standard Showdown"?"Casual":"Competitive",...(timed?{start:when}:{date}),url,source,discoveredOn:day};
+  return {id:"regional-"+encodeURIComponent(url)+"-"+date,title,kind,venue,format:formats[0],scope:"local",category:(kind==="Standard Showdown" || formats[0]==="Commander")?"Casual":"Competitive",...(timed?{start:when}:{date}),url,source,discoveredOn:day};
 }
 export function pageEvents(html,[source,base,fixed],day){
   const rows=[];
@@ -56,7 +59,7 @@ export function pageEvents(html,[source,base,fixed],day){
     if(typeof when!=="string")return;
     if(/T/.test(when) && !/(Z|[+-]\d\d:\d\d)$/i.test(when))when+="+10:00";
     const title=x.name || "";
-    const declared=plain(String(x.description || "")).match(/\bFormat\s*:\s*(Standard|Pioneer|Modern|Legacy|Sealed|Commander)\b/i)?.[1];
+    const declared=plain(String(x.description || "")).match(/\bFormat\s*:\s*(Standard|Pioneer|Modern|Legacy|Sealed|Competitive Commander|Commander|cEDH|EDH)\b/i)?.[1];
     const offer=[].concat(x.offers || []).find(o=>typeof o?.url==="string" && /^https:\/\/(?:www\.)?(?:trybooking\.com|mtgmate\.com\.au|raptorgames\.com|vaultgames\.com\.au|goodgames\.com\.au)\//i.test(o.url));
     add(title+(declared?" · "+declared:""),x.location?.name || title,when,x.url || base,offer?.url);
   }
@@ -89,25 +92,71 @@ async function scanPage(spec,day){
   }
   return rows;
 }
+function canonicalLink(value){
+  try{
+    const url=new URL(value);
+    url.hash="";
+    for(const key of [...url.searchParams.keys()])if(/^(utm_|fbclid$|gclid$)/i.test(key))url.searchParams.delete(key);
+    url.searchParams.sort();
+    return url.href.replace(/\/$/,"");
+  }catch{return ""}
+}
+function eventRefs(row){
+  return [row.url,row.registration].map(canonicalLink).filter(url=>url &&
+    /[?&]eventId=[\w-]+|\/events?\/(?:landing\/)?[\w-]+(?:\/|$|\?)|\/products\/[\w-]+/i.test(url));
+}
+function sessions(group){
+  const buckets=[];
+  for(const row of [...group].sort((a,b)=>Number(Boolean(b.start))-Number(Boolean(a.start)))){
+    const refs=eventRefs(row);
+    const linked=buckets.filter(bucket=>bucket.some(other=>eventRefs(other).some(ref=>refs.includes(ref))));
+    const sameTime=row.start?buckets.filter(bucket=>bucket.some(other=>other.start && Date.parse(other.start)===Date.parse(row.start))):[];
+    let match=linked.length===1?linked[0]:sameTime.length===1?sameTime[0]:undefined;
+    if(!match && !row.start){
+      const titled=buckets.filter(bucket=>bucket.some(other=>norm(other.title)===norm(row.title)));
+      if(titled.length===1)match=titled[0];
+      else if(buckets.length===1)match=buckets[0];
+      else if(buckets.length>1)continue; // An undated-time mention cannot establish a third session.
+    }
+    if(match)match.push(row);
+    else buckets.push([row]);
+  }
+  return buckets;
+}
 export function mergeEvents(rows,old=[]){
   const groups=new Map();
+  const usedIds=new Set();
+  const competitiveRefs=new Set();
+  const localRef=(row,ref)=>[dateOf(row),norm(venueName(row.venue)||row.venue),ref].join("|");
   for(const row of rows){
-    if(!type(row.kind+" "+row.title))continue;
+    if(commanderFormat([row.format,row.title].join(" "))==="cEDH"){
+      for(const ref of eventRefs(row))competitiveRefs.add(localRef(row,ref));
+    }
+  }
+  for(const original of rows){
+    let format=commanderFormat([original.format,original.title].join(" ")) || original.format;
+    if(format==="Commander" && eventRefs(original).some(ref=>competitiveRefs.has(localRef(original,ref))))format="cEDH";
+    const kind=type([format,original.kind,original.title].join(" "));
+    if(!kind)continue;
+    const row={...original,format,kind};
+    if(format==="Commander" || format==="cEDH")row.category=format==="cEDH"?"Competitive":"Casual";
     const key=[norm(venueName(row.venue)||row.venue),dateOf(row),row.format,type(row.kind+" "+row.title)].join("|");
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(row);
   }
   const result=[];
   for(const group of groups.values()){
-    const times=[...new Set(group.filter(r=>r.start).map(r=>Date.parse(r.start)))];
-    const buckets=times.length>1?[...times.map(t=>group.filter(r=>r.start && Date.parse(r.start)===t)),group.filter(r=>!r.start)]:[group];
-    for(const bucket of buckets.filter(b=>b.length)){
+    for(const bucket of sessions(group)){
       bucket.sort((a,b)=>priority(a.source)-priority(b.source));
       const first=bucket[0],timed=bucket.find(r=>r.start);
-      const previous=old.find(e=>bucket.some(r=>e.id===r.id || e.sources?.some(s=>s.url===r.url) && dateOf(e)===dateOf(r)));
-      const sources=[...new Map(bucket.map(r=>[r.url,{name:r.source,url:r.url}])).values()];
+      const previous=old.find(e=>!usedIds.has(e.id) && e.format===first.format && dateOf(e)===dateOf(first) &&
+        bucket.some(r=>e.id===r.id || eventRefs(r).some(ref=>e.sources?.some(s=>canonicalLink(s.url)===ref))));
+      const sources=[...new Map(bucket.map(r=>[canonicalLink(r.url),{name:r.source,url:r.url}])).values()];
       const registration=bucket.find(r=>r.registration)?.registration;
-      result.push({...first,registration,...(timed?{start:timed.start,date:undefined}:{}),kind:type(first.kind+" "+first.title),id:previous?.id || bucket.find(r=>r.source==="Wizards")?.id || first.id,discoveredOn:previous?.discoveredOn || first.discoveredOn,sources});
+      let id=previous?.id || bucket.find(r=>r.source==="Wizards")?.id || first.id;
+      if(usedIds.has(id))id+="-"+encodeURIComponent([first.format,first.venue,timed?.start || first.date].join("|"));
+      usedIds.add(id);
+      result.push({...first,registration,...(timed?{start:timed.start,date:undefined}:{}),id,discoveredOn:previous?.discoveredOn || first.discoveredOn,sources});
     }
   }
   return result;
@@ -116,7 +165,7 @@ export async function regionalFeed(data,day,cached){
   const issues=[], old=cached?.events || [];
   const scans=[["Wizards",async()=>{
     const map=new Map();await scanLocator(map,day,brisbaneQuery,"50");
-    return [...map.values()].filter(r=>type(r.kind)).map(r=>({...r,source:"Wizards"}));
+    return [...map.values()].filter(r=>type([r.format,r.kind,r.title].join(" "))).map(r=>({...r,source:"Wizards"}));
   }],...sources.map(spec=>[spec[0],()=>scanPage(spec,day)])];
   const rows=(await Promise.all(scans.map(async([name,scan])=>{
     try{return await scan()}catch{
@@ -128,8 +177,8 @@ export async function regionalFeed(data,day,cached){
   for(const row of local?.events||[]){
     const venue=venueName(row.venue);
     if(!venue || !row.start || dateOf(row)<day)continue;
-    const source=row.id.startsWith("scan-vault-")?"Vault Games":row.id.startsWith("goodgames-")?"Good Games":undefined;
-    if(source && type(row.title+" "+row.kind))rows.push({...row,venue,source});
+    const source=row.id.startsWith("scan-vault-")?"Vault Games":row.id.startsWith("goodgames-")?"Good Games":row.id.startsWith("playmantis-")?"Playmantis":undefined;
+    if(source && type([row.format,row.title,row.kind].join(" ")))rows.push({...row,venue,source});
   }
   return {locator:"brisbane50",checkedAt:new Date().toISOString(),partial:!!issues.length,issues,events:mergeEvents(rows,old)};
 }

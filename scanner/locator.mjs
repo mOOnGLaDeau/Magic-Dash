@@ -23,7 +23,8 @@ export function locatorEvent(raw, day) {
   const title = raw.title || "";
   const label = raw.eventFormat?.name || "";
   const kind = program(raw);
-  const format = supported.find(name=>new RegExp("\\b"+name+"\\b","i").test(label.replace(/[_-]/g," "))) || commanderFormat(title+" "+label) ||
+  const commander = commanderFormat([title,label,...(raw.tags || []).map(t=>t?.name || t)].join(" "));
+  const format = (commander==="cEDH" && commander) || supported.find(name=>new RegExp("\\b"+name+"\\b","i").test(label.replace(/[_-]/g," "))) || commander ||
     supported.find(name=>name.toLowerCase()===label.toLowerCase()) ||
     supported.find(name=>new RegExp("\\b"+name.replaceAll("-","[- ]")+"\\b","i").test(title)) ||
     (/\bedh\b/i.test(title+" "+label) ? "Commander" : kind==="Standard Showdown" ? "Standard" : null);
@@ -32,7 +33,7 @@ export function locatorEvent(raw, day) {
   const local = new Date(+start+36000000).toISOString().slice(0,19);
   if (local.slice(0,10)<day) return;
   const tournament = /rcq|qualifier|championship|tournament|league/i.test([title,...(raw.tags || [])].join(" "));
-  const casual = /\b(?:casual|social)\b/i.test(title) || (format==="Commander" && !tournament);
+  const casual = format==="Commander" || (format!=="cEDH" && /\b(?:casual|social)\b/i.test(title));
   return {id:"wizards-"+raw.id,title,format,venue:raw.organization.name,scope:"local",category:casual?"Casual":"Competitive",
     kind:kind || (/\b(?:fnm|friday night magic|standard showdown|weekly)\b/i.test([title,...(raw.tags || [])].join(" ").replaceAll("_"," ")) ? "Weekly play" : tournament?"Tournament":"Store event"),start:local+"+10:00",discoveredOn:day,
     url:locator+"/search?searchType=magic-events&eventId="+encodeURIComponent(raw.id)};

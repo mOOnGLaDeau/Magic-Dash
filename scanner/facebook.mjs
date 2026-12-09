@@ -21,7 +21,7 @@ export function announcements(results,path){
     const title=plain(hit.title || "");
     const excerpt=plain(hit.description || "");
     const words=title+" "+excerpt;
-    if(!/\b(?:standard showdown|store championship|regional championship qualifier|rcq|super series qualifier)\b/i.test(words))continue;
+    if(!/\b(?:standard showdown|store championship|regional championship qualifier|rcq|super series qualifier|cedh|edh|commander)\b/i.test(words))continue;
     if(path==="letsplaygamesevents" && !/\b(?:brisbane|banyo|wynnum|sumner|strathpine|clayfield|annerley|geebung|ipswich|logan)\b/i.test(words))continue;
     const link="https://www.facebook.com"+url.pathname.replace(/\/$/,"");
     posts.set(link,{title,url:link});
@@ -31,14 +31,14 @@ export function announcements(results,path){
 
 export async function facebookNews(data,key){
   if(!key)return {status:"manual",posts:[]};
-  const cacheKey="facebook:brisbane:posts:v1";
+  const cacheKey="facebook:brisbane:posts:v2";
   const previous=await data.get(cacheKey,"json");
   if(previous && Date.now()-Date.parse(previous.checkedAt)<(previous.status==="partial"?3600000:86400000))return previous;
   const posts=[];
   let partial=false;
   for(const [name,path] of facebookPages){
     try {
-      const params=new URLSearchParams({q:"site:facebook.com/"+path+' ("Standard Showdown" OR "Store Championship" OR "RCQ" OR "Regional Championship Qualifier")',country:"AU",count:"10",freshness:"pm"});
+      const params=new URLSearchParams({q:"site:facebook.com/"+path+' ("Standard Showdown" OR "Store Championship" OR "RCQ" OR "Regional Championship Qualifier" OR "cEDH" OR "Commander" OR "EDH")',country:"AU",count:"10",freshness:"pm"});
       const body=await (await read("https://api.search.brave.com/res/v1/web/search?"+params,{headers:{"X-Subscription-Token":key}})).json();
       if(body.type!=="search" && !Array.isArray(body.web?.results))throw Error("Invalid search response");
       posts.push(...announcements(body.web?.results || [],path).map(post=>({...post,name})));

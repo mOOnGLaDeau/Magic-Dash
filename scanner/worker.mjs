@@ -65,7 +65,7 @@ export default {
       if (request.method==="GET" && url.pathname==="/api/feed") return json(await data.get("feed","json") || {});
       if (request.method==="GET" && url.pathname==="/api/events") {
         if (url.searchParams.get("locator")==="brisbane50") {
-          const key="locator:brisbane:50:regional-v3";
+          const key="locator:brisbane:50:regional-v4";
           const cached=await data.get(key,"json");
           if (cached && Date.now()-Date.parse(cached.checkedAt)<(cached.partial?300000:3600000)) return json(cached);
           const day=new Date(Date.now()+36000000).toISOString().slice(0,10);
