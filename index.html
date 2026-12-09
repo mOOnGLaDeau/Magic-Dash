@@ -373,7 +373,10 @@ function commanderFormat(text) {
   return "";
 }
 const eventFormat = (value,title) => commanderFormat([title,value].join(" ")) || value;
-const eventFormats = [...formats,"Commander","cEDH"];
+const locatorFormats = ["Standard","Pioneer","Modern","Legacy","Commander","Sealed"];
+const eventFormats = [...new Set([...formats,...locatorFormats,"cEDH"])];
+const programs = ["Store Championship","Standard Showdown","Regional Championship Qualifier"];
+let selectedProgram = "All event types";
 const wizards = "https://magic.wizards.com/en/news/announcements/magiccon-heads-to-japan-europe-and-the-us-in-2027";
 const twitch = "https://www.twitch.tv/magic";
 const worlds = "https://magic.gg/news/world-championship-32-viewers-guide";
@@ -453,7 +456,7 @@ let zone = deviceZone;
 let homeAddress = {};
 const countryNames = new Intl.DisplayNames(["en"],{type:"region"});
 const homeCountry = () => homeAddress.country || "AU";
-const homeRegionLabel = () => homeAddress.city || "Brisbane";
+const homeRegionLabel = () => "Brisbane · 50 miles";
 const eventRegion = () => homeAddress.city ? Object.fromEntries(["city","region","postcode","country"].map(k=>[k,homeAddress[k] || ""])) : null;
 const brisbaneEvents = () => !eventRegion() || (homeCountry()==="AU" && (/\bbrisbane\b/i.test(homeAddress.city) || /^4[01]\d{2}$/.test(homeAddress.postcode)));
 
@@ -463,13 +466,7 @@ function applyAccountLocation(user) {
   const previousCountry = homeCountry();
   const next = address && typeof address === "object" && /^[A-Z]{2}$/.test(address.country) ? address : {};
   if (JSON.stringify(homeAddress) !== JSON.stringify(next)) {
-    const previousRegion = JSON.stringify(eventRegion());
     homeAddress = next;
-    if (previousRegion !== JSON.stringify(eventRegion())) {
-      liveEvents = [];
-      refreshStatus.events = {};
-      void refreshPageData("events",true);
-    }
     driveEstimates.clear();
     tripStatus = "";
     tripRequest++;
@@ -719,7 +716,7 @@ function readScheduledEvents(scan) {
           !dateKey(event.discoveredOn) || !safeUrl(event.url) ||
           !(event.start ? Number.isFinite(Date.parse(event.start)) : dateKey(event.date))) continue;
       if (event.end && (!event.start || !Number.isFinite(Date.parse(event.end)) || Date.parse(event.end)<Date.parse(event.start))) continue;
-      valid.set(event.id,{...event,format:eventFormat(event.format,event.title),through:undefined,scope:"local"});
+      valid.set(event.id,{...event,format:scan.locator==="brisbane50"?event.format:eventFormat(event.format,event.title),through:undefined,scope:"local"});
     }
     return [...valid.values()];
   } catch { return []; }
@@ -764,10 +761,9 @@ async function refreshPageData(kind, initial = false) {
   try {
     let checkedAt, partial, issues;
     if (kind==="events") {
-      const region = eventRegion();
-      const scan = await window.MagicDashTools.loadEvents(region);
+      const scan = await window.MagicDashTools.loadEvents({locator:"brisbane50"});
       if (refreshStatus.events!==status) return;
-      if (region && JSON.stringify(scan.region)!==JSON.stringify(region)) throw Error();
+      if (scan.locator!=="brisbane50") throw Error();
       if (!Array.isArray(scan.events) || !Number.isFinite(Date.parse(scan.checkedAt))) throw Error();
       liveEvents = readScheduledEvents(scan);
       ({checkedAt,partial,issues} = scan);
@@ -815,6 +811,9 @@ const majorCountries = {
 function listingCountry(item) {
   return item.country || (item.scope==="local" ? "AU" : majorCountries[item.venue.split(", ").at(-1)]);
 }
+function matchesLocator(item) {
+  return programs.includes(item.kind) && (selectedProgram==="All event types" || selectedProgram===item.kind) && locatorFormats.includes(item.format) && (filter==="All formats" || item.format===filter);
+}
 function showRecentNews(now) {
   scanPanel.hidden = scope!=="local";
   if (scanPanel.hidden) return;
@@ -822,7 +821,7 @@ function showRecentNews(now) {
   const oldest = new Date(currentDate+"T00:00:00Z");
   oldest.setUTCDate(oldest.getUTCDate()-6);
   const cutoff = oldest.toISOString().slice(0,10);
-  const added = eventListings().filter(item=>item.scope==="local" && listingCountry(item)===homeCountry() && eventCategory(item)===category && (filter==="All formats" || eventFormat(item.format,item.title)===filter) && isUpcoming(item,now) &&
+  const added = liveEvents.filter(item=>matchesLocator(item) && isUpcoming(item,now) &&
     dateKey(item.discoveredOn) && item.discoveredOn>=cutoff && item.discoveredOn<=currentDate).sort((a,b)=>
     b.discoveredOn.localeCompare(a.discoveredOn) || eventDate(a).localeCompare(eventDate(b)));
   scanStatus.hidden = added.length > 0;
@@ -839,16 +838,12 @@ function showRecentNews(now) {
 function showEvents() {
   const now = Date.now();
   showRecentNews(now);
-  const listings = eventListings()
-    .filter(item=>(scope==="major" ? item.scope==="major" && eventCategory(item)==="Competitive" : listingCountry(item)===homeCountry() &&
-      (item.scope==="local" || Boolean(homeAddress.country)) && (category==="All play types" || eventCategory(item)===category)) &&
-      (filter==="All formats" || eventFormat(item.format,item.title)===filter) &&
-      isUpcoming(item,now))
+  const candidates = scope==="major" ? eventListings().filter(item=>item.scope==="major" && eventCategory(item)==="Competitive" && (filter==="All formats" || item.format===filter)) : liveEvents.filter(matchesLocator);
+  const listings = candidates.filter(item=>isUpcoming(item,now))
     .sort((a,b)=>(a.start||localDate(a.date)).localeCompare(b.start||localDate(b.date)));
-  const resultType = scope==="local" ? category.toLowerCase()+" " : "";
   if (!app.querySelector("#event-results")) {
     const picker = (id,label) => '<details class="event-picker" name="event-picker" id="'+id+'"><summary><small>'+label+'</small><strong></strong></summary><div></div></details>';
-    app.innerHTML = '<div class="event-filters" role="group" aria-label="Event filters">'+picker("event-region","Region")+picker("event-category","Play type")+picker("event-format","Format")+'</div><section id="event-results"></section>';
+    app.innerHTML = '<div class="event-filters" role="group" aria-label="Event filters">'+picker("event-region","Region")+picker("event-category","Event type")+picker("event-format","Format")+'</div><section id="event-results"></section>';
   }
   const syncPicker = (id,choices,value) => {
     const picker = document.getElementById(id);
@@ -860,20 +855,16 @@ function showEvents() {
   };
   syncPicker("event-region",[homeRegionLabel(),"Major events"],scope==="local"?homeRegionLabel():"Major events");
   document.getElementById("event-category").hidden = scope!=="local";
-  syncPicker("event-category",eventCategories,category);
-  syncPicker("event-format",["All formats",...eventFormats],filter);
+  syncPicker("event-category",["All event types",...programs],selectedProgram);
+  syncPicker("event-format",["All formats",...(scope==="local"?locatorFormats:eventFormats)],filter);
   app.querySelector("#event-results").outerHTML =
     '<section class="stack" id="event-results" aria-labelledby="event-results-title">'+
     '<div class="event-results-heading"><div><h2 id="event-results-title">Upcoming events</h2><p class="small muted">'+listings.length+' '+(listings.length===1?"event":"events")+'</p></div></div>'+
     (scope==="local" && listings.some(venueAddress) ? '<div class="trip-tools">'+
       '<p class="small muted" id="trip-info">Uses your approximate device location with <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS</a> for routing · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Fix the map</a></p><p class="small muted" id="trip-status" role="status">'+escapeText(tripStatus)+'</p></div>' : "")+
     '<p class="small" id="compete-status" role="status"></p>'+
-    (scope==="local" ? refreshControls("events","Look for new events")+link("https://locator.wizards.com/search?"+new URLSearchParams({searchType:"magic-events",distance:"25",query:eventRegion()?[homeAddress.city,homeAddress.region,homeAddress.postcode,countryNames.of(homeCountry())].filter(Boolean).join(", "):"Brisbane QLD, Australia"}),"Wizards Event Locator") : "")+
-    (listings.map(eventCard).join("") || '<div class="empty"><h3>No verified upcoming '+resultType+(filter==="All formats"?"":escapeText(filter)+" ")+'listings</h3><p class="muted">Try another filter.</p></div>')+
-    (scope==="local" && brisbaneEvents() && category==="Casual" && ["Standard","All formats"].includes(filter) ? '<aside class="panel"><h3>Weekly Standard at Raptor Games</h3><p>Wynnum · Tuesdays and Fridays at 7 pm. Check the store schedule for changes.</p>'+link("https://raptorgames.com/pages/weekly-magic-the-gathering-standard-tournaments-brisbane","Store schedule")+ "</aside>" : "")+
-    (scope==="local" && brisbaneEvents() && category!=="Competitive" && filter==="Commander" ?
-      '<aside class="panel"><h3>Regular Brisbane Commander nights</h3><p class="small muted">Vault lists Monday and Tuesday nights in Brisbane City and Wednesday nights in Clayfield. Check with the store for availability on your date.</p><div class="actions">'+
-      link("https://vaultgames.com.au/pages/mythic-commander-membership-qldbne","Brisbane City details")+link("https://vaultgames.com.au/pages/mythic-commander-membership-qldcly","Clayfield details")+'</div></aside>' : "")+'</section>';
+    (scope==="local" ? refreshControls("events","Look for new events")+link("https://locator.wizards.com/search?"+new URLSearchParams({searchType:"magic-events",distance:"50",query:"Brisbane, QLD 4000, Australia"}),"Wizards Event Locator") : "")+
+    (listings.map(eventCard).join("") || '<div class="empty"><h3>No verified upcoming '+(filter==="All formats"?"":escapeText(filter)+" ")+'listings</h3><p class="muted">Try another filter.</p></div>')+'</section>';
   if (document.getElementById("trip-status") && !tripStatus) void estimateDrives();
 }
 
@@ -1447,7 +1438,7 @@ app.addEventListener("click",event=>{
   picker.open = false;
   picker.querySelector("summary").focus({preventScroll:true});
   if (picker.id==="event-region") { scope=value==="Major events"?"major":"local"; filter="All formats"; }
-  if (picker.id==="event-category") category=value;
+  if (picker.id==="event-category") selectedProgram=value;
   if (picker.id==="event-format") filter=value;
   showEvents();
 });

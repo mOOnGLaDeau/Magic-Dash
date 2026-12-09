@@ -2,7 +2,7 @@ import {cardKey,validCard,scanOffers} from "./catalog.mjs";
 import {refreshFeed} from "./feed.mjs";
 import {refreshEvents} from "./events.mjs";
 
-import {scanLocator} from "./locator.mjs";
+import {brisbaneQuery,scanLocator} from "./locator.mjs";
 import {scanGoodGames} from "./goodgames.mjs";
 
 const watchPrefix="watch:";
@@ -62,6 +62,25 @@ export default {
     try {
       if (request.method==="GET" && url.pathname==="/api/feed") return json(await data.get("feed","json") || {});
       if (request.method==="GET" && url.pathname==="/api/events") {
+        if (url.searchParams.get("locator")==="brisbane50") {
+          const key="locator:brisbane:50:v1";
+          const cached=await data.get(key,"json");
+          if (cached && Date.now()-Date.parse(cached.checkedAt)<3600000) return json(cached);
+          const checkedAt=new Date().toISOString();
+          const day=new Date(Date.now()+36000000).toISOString().slice(0,10);
+          const rows=new Map();
+          try { await scanLocator(rows,day,brisbaneQuery,"50"); }
+          catch (error) {
+            if (!cached) throw error;
+            return json({...cached,partial:true,issues:["Wizards Event Locator unavailable; showing the previous scan"]});
+          }
+          const previous=new Map((cached?.events || []).map(row=>[row.id,row.discoveredOn]));
+          const events=[...rows.values()].filter(row=>["Store Championship","Regional Championship Qualifier","Standard Showdown"].includes(row.kind))
+            .map(row=>({...row,discoveredOn:previous.get(row.id) || day}));
+          const feed={locator:"brisbane50",checkedAt,events};
+          await data.put(key,JSON.stringify(feed),{expirationTtl:7*86400});
+          return json(feed);
+        }
         if (!url.searchParams.has("city")) return json(await data.get("events","json") || {});
         const region = Object.fromEntries(["city","region","postcode","country"].map(k=>[k,(url.searchParams.get(k)||"").trim()]));
         if (!region.city || !/^[A-Z]{2}$/.test(region.country) || Object.values(region).some(v=>v.length>100)) return json({error:"Invalid region"},400);
