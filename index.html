@@ -316,7 +316,7 @@ dialog h2 {margin-bottom:4px}
 }
 .past-event > summary {padding:12px;min-height:44px;cursor:pointer;font-weight:650;border-bottom:1px solid var(--line)}
 .past-event > summary span {margin-inline-start:8px}
-.event-picker{flex:1;min-width:0;position:relative}.event-picker[hidden]{display:none}.event-picker summary{cursor:pointer;min-height:44px;padding:5px}.event-picker summary small,.event-picker summary strong{display:block}.event-picker>div{position:absolute;z-index:10;top:100%;left:0;min-width:100%;width:max-content;max-width:80vw;background:var(--inset);border:1px solid var(--line);max-height:45vh;overflow:auto}.event-picker:last-child>div{left:auto;right:0}.event-picker button{display:block;width:100%;text-align:left;min-height:44px}.event-picker button[aria-pressed=true]{font-weight:bold}
+.event-filters{display:flex;flex-wrap:wrap;gap:.5rem}.event-pill{display:grid;flex:1 1 9rem;min-width:0;border:1px solid var(--line);border-radius:2rem;background:var(--card);padding:.35rem 1rem}.event-pill[hidden]{display:none}.event-pill small{color:var(--muted)}.event-pill select{width:100%;min-width:0;border:0;background:var(--card);color:var(--text);font:inherit;padding:0;cursor:pointer}.event-pill:focus-within{outline:2px solid var(--accent)}
 </style>
 </head>
 <body>
@@ -456,7 +456,7 @@ let zone = deviceZone;
 let homeAddress = {};
 const countryNames = new Intl.DisplayNames(["en"],{type:"region"});
 const homeCountry = () => homeAddress.country || "AU";
-const homeRegionLabel = () => "Brisbane · 50 miles";
+const homeRegionLabel = () => "Brisbane · 80.5 km";
 const eventRegion = () => homeAddress.city ? Object.fromEntries(["city","region","postcode","country"].map(k=>[k,homeAddress[k] || ""])) : null;
 const brisbaneEvents = () => !eventRegion() || (homeCountry()==="AU" && (/\bbrisbane\b/i.test(homeAddress.city) || /^4[01]\d{2}$/.test(homeAddress.postcode)));
 
@@ -681,8 +681,6 @@ async function estimateDrives() {
 }
 
 function eventCard(item) {
-  const address = venueAddress(item);
-  const trip = address ? '<span data-drive-address="'+escapeText(address)+'">'+escapeText(driveLabel(address))+'</span>' : "";
   const competing = state.playEvents.some(event=>event.id===item.id && event.competing);
   const first = item.start || localDate(item.date);
   const last = item.through && item.through !== item.date ? " – "+dateOnlyText(item.through) : "";
@@ -691,7 +689,7 @@ function eventCard(item) {
     : dateOnlyText(item.date)+last+" · Event-local dates · Time TBA";
   return '<article class="event'+(competing?" is-competing":"")+'"><div class="date" aria-hidden="true"><span class="num">'+dateFormat(first,{month:"short",...(item.start ? {} : {timeZone:"UTC"})})+'</span><strong>'+dateFormat(first,{day:"numeric",...(item.start ? {} : {timeZone:"UTC"})})+'</strong></div>'+
     '<div class="event-title"><h3>'+escapeText(item.title)+'</h3><div class="tags"><span class="tag">'+escapeText(item.format)+'</span><span class="tag alt">'+escapeText(item.kind)+'</span></div></div>'+
-    '<div class="event-details"><p class="event-venue">'+escapeText(item.venue)+'</p>'+trip+
+    '<div class="event-details"><p class="event-venue">'+escapeText(item.venue)+'</p>'+
     '<p class="muted small">'+escapeText(when)+'</p>'+
     (item.note ? '<p class="muted small">'+escapeText(item.note)+'</p>' : "")+
     (item.scope==="major" && !item.stream ? '<p class="muted small">Stream TBA</p>' : "")+
@@ -715,7 +713,7 @@ function readScheduledEvents(scan) {
     for (const event of scan.events) {
       if (event.scope!=="local" || !eventCategories.includes(event.category) ||
           typeof event.id!=="string" || !event.id || typeof event.title!=="string" || !event.title ||
-          typeof event.venue!=="string" || !event.venue || !eventFormats.includes(eventFormat(event.format,event.title)) ||
+          typeof event.venue!=="string" || !event.venue || typeof event.format!=="string" || !event.format.trim() ||
           !dateKey(event.discoveredOn) || !safeUrl(event.url) ||
           !(event.start ? Number.isFinite(Date.parse(event.start)) : dateKey(event.date))) continue;
       if (event.end && (!event.start || !Number.isFinite(Date.parse(event.end)) || Date.parse(event.end)<Date.parse(event.start))) continue;
@@ -817,7 +815,7 @@ function listingCountry(item) {
   return item.country || (item.scope==="local" ? "AU" : majorCountries[item.venue.split(", ").at(-1)]);
 }
 function matchesLocator(item) {
-  return programs.includes(item.kind) && (selectedProgram==="All event types" || selectedProgram===item.kind) && locatorFormats.includes(item.format) && (filter==="All formats" || item.format===filter);
+  return (selectedProgram==="All event types" || selectedProgram===item.kind || selectedProgram===(eventCategory(item) || item.category)) && (filter==="All formats" || item.format===filter);
 }
 function showRecentNews(now) {
   scanPanel.hidden = scope!=="local";
@@ -847,26 +845,22 @@ function showEvents() {
   const listings = candidates.filter(item=>isUpcoming(item,now))
     .sort((a,b)=>(a.start||localDate(a.date)).localeCompare(b.start||localDate(b.date)));
   if (!app.querySelector("#event-results")) {
-    const picker = (id,label) => '<details class="event-picker" name="event-picker" id="'+id+'"><summary><small>'+label+'</small><strong></strong></summary><div></div></details>';
+    const picker = (id,label) => '<label class="event-pill"><small>'+label+'</small><select id="'+id+'"></select></label>';
     app.innerHTML = '<div class="event-filters" role="group" aria-label="Event filters">'+picker("event-region","Region")+picker("event-category","Event type")+picker("event-format","Format")+'</div><section id="event-results"></section>';
   }
   const syncPicker = (id,choices,value) => {
     const picker = document.getElementById(id);
-    const summary = picker.querySelector("strong");
-    if (summary.textContent !== value) summary.textContent = value;
-    const menu = picker.querySelector("div");
-    const markup = choices.map(choice=>'<button type="button" aria-pressed="'+(choice===value)+'">'+escapeText(choice)+'</button>').join("");
-    if (menu.dataset.markup !== markup) { menu.innerHTML = markup; menu.dataset.markup = markup; }
+    const markup = options(choices,value);
+    if (picker.dataset.markup !== markup) { picker.innerHTML = markup; picker.dataset.markup = markup; }
+    picker.value = value;
   };
   syncPicker("event-region",[homeRegionLabel(),"Major events"],scope==="local"?homeRegionLabel():"Major events");
-  document.getElementById("event-category").hidden = scope!=="local";
-  syncPicker("event-category",["All event types",...programs],selectedProgram);
-  syncPicker("event-format",["All formats",...(scope==="local"?locatorFormats:eventFormats)],filter);
+  document.getElementById("event-category").parentElement.hidden = scope!=="local";
+  syncPicker("event-category",["All event types",...new Set([...eventCategories,...programs,...liveEvents.map(e=>e.kind).filter(Boolean)])],selectedProgram);
+  syncPicker("event-format",["All formats",...(scope==="local"?[...new Set([...eventFormats,...liveEvents.map(e=>e.format)])].sort():eventFormats)],filter);
   app.querySelector("#event-results").outerHTML =
     '<section class="stack" id="event-results" aria-labelledby="event-results-title">'+
     '<div class="event-results-heading"><div><h2 id="event-results-title">Upcoming events</h2><p class="small muted">'+listings.length+' '+(listings.length===1?"event":"events")+'</p></div></div>'+
-    (scope==="local" && listings.some(venueAddress) ? '<div class="trip-tools">'+
-      '<p class="small muted" id="trip-info">Uses your approximate device location with <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS</a> for routing · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Fix the map</a></p><p class="small muted" id="trip-status" role="status">'+escapeText(tripStatus)+'</p></div>' : "")+
     '<p class="small" id="compete-status" role="status"></p>'+
     (scope==="local" ? refreshControls("events","Look for new events")+link("https://locator.wizards.com/search?"+new URLSearchParams({searchType:"magic-events",distance:"50",query:"Brisbane, QLD 4000, Australia"}),"Wizards Event Locator") : "")+
     (scope==="local" && facebookNews ? '<details class="panel"><summary>Local Facebook announcements</summary><p class="small muted">'+
@@ -874,7 +868,6 @@ function showEvents() {
       facebookNews.posts.map(post=>'<p>'+link(post.url,post.name+" · "+post.title,"")+'</p>').join("")+
       '<div class="actions">'+facebookNews.pages.map(page=>link(page.url,page.name)).join("")+'</div></details>' : "")+
     (listings.map(eventCard).join("") || '<div class="empty"><h3>No verified upcoming '+(filter==="All formats"?"":escapeText(filter)+" ")+'listings</h3><p class="muted">Try another filter.</p></div>')+'</section>';
-  if (document.getElementById("trip-status") && !tripStatus) void estimateDrives();
 }
 
 function snapshots(format) {
@@ -1439,13 +1432,10 @@ app.addEventListener("click",event=>{
 app.addEventListener("toggle",event=>{
   if (event.target.id==="play-decks" && event.target.isConnected) playDecksOpen = event.target.open;
 },true);
-app.addEventListener("click",event=>{
-  const choice = event.target.closest(".event-picker button");
-  if (!choice) return;
-  const picker = choice.closest("details");
-  const value = choice.textContent;
-  picker.open = false;
-  picker.querySelector("summary").focus({preventScroll:true});
+app.addEventListener("change",event=>{
+  const picker=event.target;
+  if (!picker.closest(".event-pill")) return;
+  const value=picker.value;
   if (picker.id==="event-region") { scope=value==="Major events"?"major":"local"; filter="All formats"; }
   if (picker.id==="event-category") selectedProgram=value;
   if (picker.id==="event-format") filter=value;

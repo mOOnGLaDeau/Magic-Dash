@@ -110,7 +110,7 @@ function sessions(group){
   for(const row of [...group].sort((a,b)=>Number(Boolean(b.start))-Number(Boolean(a.start)))){
     const refs=eventRefs(row);
     const linked=buckets.filter(bucket=>bucket.some(other=>eventRefs(other).some(ref=>refs.includes(ref))));
-    const sameTime=row.start?buckets.filter(bucket=>bucket.some(other=>other.start && Date.parse(other.start)===Date.parse(row.start))):[];
+    const sameTime=row.start?buckets.filter(bucket=>bucket.some(other=>other.source!==row.source && other.start && Date.parse(other.start)===Date.parse(row.start) && (norm(other.title)===norm(row.title) || type(row.title) && type(row.title)===type(other.title)))):[];
     let match=linked.length===1?linked[0]:sameTime.length===1?sameTime[0]:undefined;
     if(!match && !row.start){
       const titled=buckets.filter(bucket=>bucket.some(other=>norm(other.title)===norm(row.title)));
@@ -134,9 +134,9 @@ export function mergeEvents(rows,old=[]){
     }
   }
   for(const original of rows){
-    let format=commanderFormat([original.format,original.title].join(" ")) || original.format;
+    let format=original.format;
     if(format==="Commander" && eventRefs(original).some(ref=>competitiveRefs.has(localRef(original,ref))))format="cEDH";
-    const kind=type([format,original.kind,original.title].join(" "));
+    const kind=type([format,original.kind,original.title].join(" ")) || original.kind || "Store event";
     if(!kind)continue;
     const row={...original,format,kind};
     if(format==="Commander" || format==="cEDH")row.category=format==="cEDH"?"Competitive":"Casual";
@@ -165,7 +165,7 @@ export async function regionalFeed(data,day,cached){
   const issues=[], old=cached?.events || [];
   const scans=[["Wizards",async()=>{
     const map=new Map();await scanLocator(map,day,brisbaneQuery,"50");
-    return [...map.values()].filter(r=>type([r.format,r.kind,r.title].join(" "))).map(r=>({...r,source:"Wizards"}));
+    return [...map.values()].map(r=>({...r,source:"Wizards"}));
   }],...sources.map(spec=>[spec[0],()=>scanPage(spec,day)])];
   const rows=(await Promise.all(scans.map(async([name,scan])=>{
     try{return await scan()}catch{
