@@ -777,7 +777,7 @@ async function refreshPageData(kind, initial = false) {
       partial = Object.values(feed.status || {}).includes("previous data kept");
     }
     Object.assign(status,{checkedAt,partial});
-    status.message = partial ? (kind==="events" && Array.isArray(issues) && issues.length ? "Partial scan. "+issues.join(" · ") : "Some source results could not be refreshed.") : initial ? "" : "Latest feed loaded.";
+    status.message = partial ? (kind==="events" && Array.isArray(issues) && issues.length ? liveEvents.length+" events loaded. Some sources could not refresh: "+issues.join(" · ") : "Some source results could not be refreshed.") : initial ? "" : "Latest feed loaded.";
     status.busy = false;
     const control = app.querySelector('[data-action="refresh-'+kind+'"]');
     if (control && (!initial || !editor.open)) {

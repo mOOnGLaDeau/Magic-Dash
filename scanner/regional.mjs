@@ -15,10 +15,10 @@ const sources=[
   ["TavernFinder","https://tavernfinder.com/en/venues/good-games-strathpine","Good Games Strathpine"],
   ["StayHappening","https://stayhappening.com/e/mtg-anz-super-series-cycle-15-four-slot-rcq-E2IT071M7UF","Good Games Strathpine"],
   ["Oazis","https://oazis.app/en/whats-on/clayfield",""],
-  ["MTG MATE","https://www.mtgmate.com.au/pages/events","MTG MATE Banyo"],
+  ["MTG MATE","https://www.mtgmate.com.au/pages/event-centre","MTG MATE Banyo"],
   ["TryBooking","https://www.trybooking.com/book/search?aid=253083","MTG MATE Banyo"],
   ["Raptor Games","https://raptorgames.com/pages/brisbane-events","Raptor Games Wynnum"],
-  ["ANZ Super Series","https://anzmtg.com.au/",""]
+  ["ANZ Super Series","https://anzmtg.com.au/cycle15/store-events/?state=QLD",""]
 ];
 const norm=s=>s.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 const venueName=s=>venues.find(([,re])=>re.test(s))?.[0];
@@ -79,16 +79,17 @@ export function pageEvents(html,[source,base,fixed],day){
 }
 async function scanPage(spec,day){
   const [source,base]=spec;
-  const html=await (await read(base)).text();
+  const html=await (await read(base,{signal:AbortSignal.timeout(18000)})).text();
   const rows=pageEvents(html,spec,day);
   if(source!=="ANZ Super Series")return rows;
-  const calendars=new Set();
-  for(const [,href] of html.matchAll(/href=["']([^"']*\/store-events\/?)["']/gi)){
-    const url=new URL(href,base);
-    if(url.origin===new URL(base).origin)calendars.add(url.href);
-  }
-  for(const url of [...calendars].sort((a,b)=>b.localeCompare(a,undefined,{numeric:true})).slice(0,2)){
-    rows.push(...pageEvents(await (await read(url)).text(),[source,url,""],day));
+  const payload=html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+  const calendar=JSON.parse(payload).props.pageProps.upcomingEventsResponse;
+  for(const event of calendar.results){
+    const venue=venueName(event.store?.name || "");
+    if(!venue || !event.slug || !event.date || !event.format)continue;
+    const date=new Date(Date.parse(event.date)+36000000).toISOString().slice(0,10);
+    const row=listing("RCQ "+event.name,venue,date,new URL(event.slug+"/",base).href,source,day);
+    if(row)rows.push(row);
   }
   return rows;
 }
@@ -168,8 +169,8 @@ export async function regionalFeed(data,day,cached){
     return [...map.values()].map(r=>({...r,source:"Wizards"}));
   }],...sources.map(spec=>[spec[0],()=>scanPage(spec,day)])];
   const rows=(await Promise.all(scans.map(async([name,scan])=>{
-    try{return await scan()}catch{
-      issues.push(name+" unavailable");
+    try{return await scan()}catch(error){
+      issues.push(name+" unavailable ("+(error.name==="TimeoutError"?"timed out":error.message)+")");
       return old.filter(r=>dateOf(r)>=day).flatMap(r=>(r.sources||[]).filter(s=>s.name===name).map(s=>({...r,source:name,url:s.url})));
     }
   }))).flat();
