@@ -1,4 +1,5 @@
 import {capture} from "./capture.js";
+import {previewPost} from "./detail.js";
 const settings=async()=>(await chrome.storage.local.get("config")).config||{groups:[]};
 let running;
 async function schedule(){
@@ -6,13 +7,13 @@ async function schedule(){
  if(config.auto&&config.groups.length){if(!await chrome.alarms.get("sales"))await chrome.alarms.create("sales",{periodInMinutes:10});}
  else await chrome.alarms.clear("sales");
 }
-async function readGroup(group){
- const tab=await chrome.tabs.create({url:group.url+"?sorting_setting=CHRONOLOGICAL",active:false});
+async function readTab(url,func,args=[]){
+ const tab=await chrome.tabs.create({url,active:false});
  try{
   for(let n=0;n<45;n++){
    const state=await chrome.tabs.get(tab.id);
    if(state.status==="complete"&&state.url?.startsWith("https://www.facebook.com/groups/")){
-    const [{result}]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:capture});
+    const [{result}]=await chrome.scripting.executeScript({target:{tabId:tab.id},func,args});
     if(result.error)throw Error(result.error);
     return result;
    }
@@ -27,7 +28,7 @@ async function scan(){
  for(const group of config.groups){
   const key="feed:"+group.url,old=(await chrome.storage.local.get(key))[key]||{posts:[]};
   try{
-   const started=Date.now(),result=await readGroup(group);
+   const started=Date.now(),result=await readTab(group.url+"?sorting_setting=CHRONOLOGICAL",capture);
    const posts=new Map(old.posts.map(p=>[p.id,p])),fresh=[];
    const linkedSnapshots=new Set([...posts.values(),...result.posts].filter(p=>!p.groupOnly).map(p=>p.snapshotId).filter(Boolean));
    for(const p of result.posts){
@@ -35,7 +36,18 @@ async function scan(){
     if(!p.groupOnly && p.snapshotId)posts.delete(p.snapshotId);
     const prior=posts.get(p.id);
     if(!p.groupOnly&&!prior&&old.baseline&&p.time>=old.baseline)fresh.push(p);
-    posts.set(p.id,{...p,firstSeen:prior?.firstSeen||started,author:p.author||prior?.author||"",text:p.text||prior?.text||"",time:prior?.time??p.time,group:group.name});
+    posts.set(p.id,{...prior,...p,firstSeen:prior?.firstSeen||started,author:p.author||prior?.author||"",text:p.text||prior?.text||"",time:prior?.time??p.time,group:group.name});
+   }
+   const missing=[...posts.values()].filter(p=>!p.groupOnly&&!p.text&&!p.detailPhoto&&/^https:\/\/www\.facebook\.com\/groups\/[^/]+\/(?:posts|permalink)\/\w+\/?$/.test(p.url)&&(!p.previewChecked||started-p.previewChecked>86400000));
+   missing.sort((a,b)=>(b.time||b.firstSeen||0)-(a.time||a.firstSeen||0));
+   for(const post of missing.slice(0,3)){
+    post.previewChecked=started;
+    try{
+     const detail=await readTab(post.url,previewPost,[post.id]);
+     if(detail.text)post.text=detail.text;
+     if(detail.author)post.author=detail.author;
+     if(detail.photo)post.detailPhoto=detail.photo;
+    }catch{/* Retain the original link if the individual page is unavailable. */}
    }
    await chrome.storage.local.set({[key]:{posts:[...posts.values()].sort((a,b)=>b.time-a.time||(b.firstSeen||0)-(a.firstSeen||0)).slice(0,250),baseline:old.baseline||(result.posts.length?started:null),checked:Date.now(),warning:result.warning}});
    if(config.alerts&&fresh.length){

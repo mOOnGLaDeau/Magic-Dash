@@ -15,10 +15,15 @@
    add("button","Settings").onclick=()=>local?chrome.runtime.sendMessage({action:"settings"}):chrome.runtime.sendMessage(ext,{action:"settings"});
    const status=add("p",data.groups.length?data.groups.map(g=>g.name+" · "+(g.warning||(g.checked?"Checked "+new Date(g.checked).toLocaleTimeString():"Awaiting first check"))).join(" | "):"Choose your groups in Settings.");status.setAttribute("role","status");
    if(!data.posts.length)add("p",data.busy?"Waiting for the scan to finish.":"No posts saved yet.");
+   const incomplete=data.posts.filter(p=>!p.text&&!p.detailPhoto);
+   const more=document.createElement("details");
+   if(incomplete.length)add("summary",incomplete.length+" links without a readable preview",more);
    for(const p of data.posts){
-    const card=add("article","");card.className="panel";add("strong",p.author||"Author unavailable",card);add("p",p.group+" · "+(p.time?new Date(p.time).toLocaleString():p.firstSeen?"First seen "+new Date(p.firstSeen).toLocaleString()+" · post date unavailable":"Post date unavailable"),card);const body=add("p",p.text||"Open the original post to read its text.",card);body.style.whiteSpace="pre-wrap";
+    const card=add("article","",p.text||p.detailPhoto?root:more);card.className="panel";if(p.author)add("strong",p.author,card);add("p",p.group+" · "+(p.time?new Date(p.time).toLocaleString():p.firstSeen?"First seen "+new Date(p.firstSeen).toLocaleString()+" · post date unavailable":"Post date unavailable"),card);const body=add("p",p.text||"",card);body.style.whiteSpace="pre-wrap";
+    if(p.detailPhoto){const img=add("img","",card);img.src=p.detailPhoto;img.alt="Photo attached to this post";img.loading="lazy";img.referrerPolicy="no-referrer";img.style.maxWidth="100%";img.style.maxHeight="320px";}
     const a=add("a",p.groupOnly?"Open Facebook group":"Open Facebook post",card);a.href=p.url;a.target="_blank";a.rel="noopener noreferrer";
    }
+   if(incomplete.length)root.append(more);
   }catch(e){if(root.isConnected){let status=root.querySelector("[role=status]");if(!status){status=document.createElement("p");status.setAttribute("role","status");root.append(status)}status.textContent=e.message;const btn=root.querySelector("button");if(btn)btn.disabled=false;}}
  }
  window.showSalesFeed=draw;document.addEventListener("magic-dash-sales-ready",()=>draw());
