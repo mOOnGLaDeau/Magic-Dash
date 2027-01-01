@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Magic Dash Sales",
+  "version": "1.0.0",
+  "description": "Check your selected Facebook groups for new listings from your own browser.",
+  "permissions": [
+    "storage",
+    "alarms",
+    "scripting",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://www.facebook.com/groups/*"
+  ],
+  "externally_connectable": {
+    "matches": [
+      "https://magicdash.app/*"
+    ]
+  },
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open Magic Dash Sales"
+  },
+  "options_page": "settings.html",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://magicdash.app/*"
+      ],
+      "js": [
+        "bridge.js"
+      ]
+    }
+  ]
+}

@@ -322,7 +322,7 @@ dialog h2 {margin-bottom:4px}
 <body>
 <header class="top"><div class="frame">
 <a class="brand" href="#events" aria-label="Magic Dash events"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="m12 12 8-8"/><circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/></svg></span>Magic Dash</a>
-<nav class="nav" aria-label="Main"><a href="#events">Events</a><a href="#decks">Deck tracker</a><a href="#play">Play</a></nav>
+<nav class="nav" aria-label="Main"><a href="#events">Events</a><a href="#decks">Deck tracker</a><a href="#play">Play</a><a href="#sales">Sales</a></nav>
 <div id="account-controls">
 <button class="button" type="button" id="account-button">Sign in</button>
 <details id="account-menu" hidden>
@@ -362,6 +362,7 @@ dialog h2 {margin-bottom:4px}
   </form>
 </dialog>
 <script type="application/json" id="brisbane-scheduled-scan">{"lastScan":null,"events":[]}</script>
+<script src="sales-extension/sales.js"></script>
 <script src="feeds.js"></script>
 <script src="account-config.js"></script>
 <script>
@@ -1135,10 +1136,11 @@ function announce(message) {
   document.querySelector("#app-feedback").textContent=message;
 }
 function render() {
-  const page = playRoute() ? "#play" : location.hash==="#decks" ? "#decks" : "#events";
+  const page = location.hash==="#sales" ? "#sales" : playRoute() ? "#play" : location.hash==="#decks" ? "#decks" : "#events";
   const headings = {
     "#events":["Events",""],
     "#decks":["Deck Tracker",""],
+    "#sales":["Facebook sales",""],
     "#play":["Play",""]
   };
   const [title,copy] = headings[page];
@@ -1153,6 +1155,7 @@ function render() {
   document.querySelector("#hero-copy").textContent = copy;
   scanPanel.hidden = page!=="#events";
   if (page==="#decks") showDecks();
+  else if (page==="#sales") { app.innerHTML='<section class="stack" id="sales-root"></section>'; window.showSalesFeed(); }
   else if (page==="#play") showPlay();
   else showEvents();
   placeAccountSync(page==="#play" ? document.getElementById("play-events-heading") : undefined);
