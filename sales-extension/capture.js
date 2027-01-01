@@ -1,7 +1,7 @@
 // Runs in the isolated world of the temporary group tab. Only inspect top-level posts.
 export async function capture(){
  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
- const posts=new Map();
+ const posts=new Map();let maxLinks=0,maxArticles=0;
  const messageSelector='[data-ad-preview="message"],[data-ad-comet-preview="message"],[data-ad-rendering-role="story_message"],[data-ad-rendering-role="story_message_container"]';
  function permalink(anchor){
   const u=new URL(anchor.href);
@@ -14,6 +14,20 @@ export async function capture(){
  for(let attempt=0;attempt<8;attempt++){
   if(!location.pathname.startsWith("/groups/"))return {error:"Open Facebook and check your sign-in."};
   const articles=[...document.querySelectorAll('[role="article"],[role="feed"] > div')].filter(a=>!a.parentElement.closest('[role="article"]') && (a.matches('[role="article"]') || !a.querySelector('[role="article"]') && [...a.querySelectorAll('a[href]')].filter(permalink).map(permalink).every((p,i,list)=>p.id===list[0].id)));
+  // Some layouts wrap several stories together without article roles.
+  const links=[...document.querySelectorAll('a[href]')].filter(permalink);
+  maxLinks=Math.max(maxLinks,links.length);
+  for(const anchor of links){
+   if(anchor.closest('[role="article"]'))continue;
+   let card=anchor.parentElement;
+   while(card && card!==document.body && !card.matches('[role="feed"],main,[role="main"]')){
+    const ids=new Set([...card.querySelectorAll('a[href]')].map(permalink).filter(Boolean).map(p=>p.id));
+    if(ids.size>1)break;
+    if(card.querySelector(messageSelector)){if(!articles.includes(card))articles.push(card);break;}
+    card=card.parentElement;
+   }
+  }
+  maxArticles=Math.max(maxArticles,articles.length);
   for(const article of articles){
    const anchors=[...article.querySelectorAll("a[href]")].filter(a=>!a.closest('[role="article"]') || a.closest('[role="article"]')===article || !article.matches('[role="article"]')&&!a.closest('[role="article"]')?.parentElement.closest('[role="article"]'));
    const link=anchors.find(a=>permalink(a));if(!link)continue;
@@ -38,5 +52,5 @@ export async function capture(){
   if(articles.length&&attempt%2===1)window.scrollBy(0,innerHeight);
   await wait(900);
  }
- return {posts:[...posts.values()],warning:posts.size?"":"No post links were readable. Open the group in this Chrome profile to check access."};
+ return {posts:[...posts.values()],warning:posts.size?"":"Read "+maxArticles+" possible post containers and "+maxLinks+" post links, but could not match a listing. Check the group in this Chrome profile."};
 }
