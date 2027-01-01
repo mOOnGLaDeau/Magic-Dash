@@ -16,8 +16,8 @@
    const status=add("p",data.groups.length?data.groups.map(g=>g.name+" · "+(g.warning||(g.checked?"Checked "+new Date(g.checked).toLocaleTimeString():"Awaiting first check"))).join(" | "):"Choose your groups in Settings.");status.setAttribute("role","status");
    if(!data.posts.length)add("p",data.busy?"Waiting for the scan to finish.":"No posts saved yet.");
    for(const p of data.posts){
-    const card=add("article","");card.className="panel";add("strong",p.author||"Author unavailable",card);add("p",p.group+" · "+(p.time?new Date(p.time).toLocaleString():"Post date unavailable"),card);const body=add("p",p.text||"Open the original post to read its text.",card);body.style.whiteSpace="pre-wrap";
-    const a=add("a","Open Facebook post",card);a.href=p.url;a.target="_blank";a.rel="noopener noreferrer";
+    const card=add("article","");card.className="panel";add("strong",p.author||"Author unavailable",card);add("p",p.group+" · "+(p.time?new Date(p.time).toLocaleString():p.firstSeen?"First seen "+new Date(p.firstSeen).toLocaleString()+" · post date unavailable":"Post date unavailable"),card);const body=add("p",p.text||"Open the original post to read its text.",card);body.style.whiteSpace="pre-wrap";
+    const a=add("a",p.groupOnly?"Open Facebook group":"Open Facebook post",card);a.href=p.url;a.target="_blank";a.rel="noopener noreferrer";
    }
   }catch(e){if(root.isConnected){let status=root.querySelector("[role=status]");if(!status){status=document.createElement("p");status.setAttribute("role","status");root.append(status)}status.textContent=e.message;const btn=root.querySelector("button");if(btn)btn.disabled=false;}}
  }

@@ -29,12 +29,15 @@ async function scan(){
   try{
    const started=Date.now(),result=await readGroup(group);
    const posts=new Map(old.posts.map(p=>[p.id,p])),fresh=[];
+   const linkedSnapshots=new Set([...posts.values(),...result.posts].filter(p=>!p.groupOnly).map(p=>p.snapshotId).filter(Boolean));
    for(const p of result.posts){
+    if(p.groupOnly && linkedSnapshots.has(p.id))continue;
+    if(!p.groupOnly && p.snapshotId)posts.delete(p.snapshotId);
     const prior=posts.get(p.id);
-    if(!prior&&old.baseline&&p.time>=old.baseline)fresh.push(p);
-    posts.set(p.id,{...p,author:p.author||prior?.author||"",text:p.text||prior?.text||"",time:prior?.time??p.time,group:group.name});
+    if(!p.groupOnly&&!prior&&old.baseline&&p.time>=old.baseline)fresh.push(p);
+    posts.set(p.id,{...p,firstSeen:prior?.firstSeen||started,author:p.author||prior?.author||"",text:p.text||prior?.text||"",time:prior?.time??p.time,group:group.name});
    }
-   await chrome.storage.local.set({[key]:{posts:[...posts.values()].sort((a,b)=>b.time-a.time).slice(0,250),baseline:old.baseline||(result.posts.length?started:null),checked:Date.now(),warning:result.warning}});
+   await chrome.storage.local.set({[key]:{posts:[...posts.values()].sort((a,b)=>b.time-a.time||(b.firstSeen||0)-(a.firstSeen||0)).slice(0,250),baseline:old.baseline||(result.posts.length?started:null),checked:Date.now(),warning:result.warning}});
    if(config.alerts&&fresh.length){
     const target=fresh.length===1?fresh[0].url:"https://magicdash.app/#sales";
     await chrome.notifications.create(target,{type:"basic",iconUrl:"icon.png",title:group.name,message:fresh.length===1?(fresh[0].text||"New group post").slice(0,120):fresh.length+" new posts"});
@@ -48,7 +51,7 @@ async function respond(action){
  if(action==="schedule"){await schedule();return {};}
  if(action==="refresh")await refresh();
  const config=await settings(),data=await chrome.storage.local.get(config.groups.map(g=>"feed:"+g.url));
- return {posts:config.groups.flatMap(g=>data["feed:"+g.url]?.posts||[]).sort((a,b)=>b.time-a.time||a.id.localeCompare(b.id)),groups:config.groups.map(g=>({name:g.name,checked:data["feed:"+g.url]?.checked,warning:data["feed:"+g.url]?.warning})),busy:!!running};
+ return {posts:config.groups.flatMap(g=>data["feed:"+g.url]?.posts||[]).sort((a,b)=>b.time-a.time||(b.firstSeen||0)-(a.firstSeen||0)||a.id.localeCompare(b.id)),groups:config.groups.map(g=>({name:g.name,checked:data["feed:"+g.url]?.checked,warning:data["feed:"+g.url]?.warning})),busy:!!running};
 }
 function handle(msg,sender,send){if(!["read","refresh","settings","schedule"].includes(msg?.action))return;respond(msg.action).then(send,e=>send({error:e.message}));return true;}
 chrome.runtime.onMessage.addListener(handle);

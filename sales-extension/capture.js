@@ -27,13 +27,18 @@ export async function capture(){
     card=card.parentElement;
    }
   }
+  // A message can be visible even when its header is outside the feed wrapper.
+  for(const message of document.querySelectorAll(messageSelector)){
+   if(message.closest('[role="dialog"],[aria-label^="Comment" i]'))continue;
+   if(!articles.some(card=>card.contains(message)))articles.push(message);
+  }
   maxArticles=Math.max(maxArticles,articles.length);
   for(const article of articles){
    const anchors=[...article.querySelectorAll("a[href]")].filter(a=>!a.closest('[role="article"]') || a.closest('[role="article"]')===article || !article.matches('[role="article"]')&&!a.closest('[role="article"]')?.parentElement.closest('[role="article"]'));
-   const link=anchors.find(a=>permalink(a));if(!link)continue;
-   const {path,id}=permalink(link);
-   const stamp=link.querySelector("time,abbr[data-utime]")||link.closest("time,abbr[data-utime]");
-   const label=link.getAttribute("aria-label")||link.title||link.textContent.trim();
+   const link=anchors.find(a=>permalink(a));
+   const reference=link && permalink(link);
+   const stamp=link?.querySelector("time,abbr[data-utime]")||link?.closest("time,abbr[data-utime]");
+   const label=link?.getAttribute("aria-label")||link?.title||link?.textContent.trim()||"";
    let time=stamp?.dateTime?Date.parse(stamp.dateTime):stamp?.dataset.utime?Number(stamp.dataset.utime)*1000:NaN;
    if(!Number.isFinite(time)&&/\b20\d\d\b/.test(label))time=Date.parse(label.replace(/\bat\b/i," "));
    if(!Number.isFinite(time)){const rel=label.trim().match(/^(\d+)\s*(s|sec(?:onds?)?|m|min(?:utes?)?|h|hours?|d|days?|w|weeks?)(?:\s+ago)?$/i);
@@ -42,11 +47,27 @@ export async function capture(){
    }
    if(!Number.isFinite(time)||time>Date.now()+60000)time=null;
    const own=el=>!el.closest('[role="article"]') || el.closest('[role="article"]')===article;
-   const body=[...article.querySelectorAll(messageSelector)].find(own);
+   const bodies=article.matches(messageSelector)?[article]:[...article.querySelectorAll(messageSelector)].filter(own);
+   if(!reference && bodies.some(el=>!el.contains(bodies[0])&&!bodies[0].contains(el)))continue;
+   const body=bodies[0];
    const author=[...article.querySelectorAll('h2 a,h3 a,h4 a,[data-ad-rendering-role="profile_name"] a,a[href*="/user/"],a[href*="profile.php?id="]')].filter(own).map(a=>a.textContent.trim()).find(Boolean);
    const paragraphs=[...article.querySelectorAll('[dir="auto"]')].filter(el=>own(el)&&!el.querySelector('[dir="auto"]')&&!el.closest('a,button,[role="button"],h2,h3,h4,[role="heading"]')).map(el=>el.innerText?.trim()).filter(Boolean);
+   const text=(body?.innerText||paragraphs.join("\n")).trim().slice(0,5000);
+   if(!reference && (!text || (!body&&!article.matches('[role="article"]'))))continue;
+   let snapshotId;
+   if(text){
+    const bytes=new TextEncoder().encode(location.pathname.split("/")[2]+"|"+(author||"")+"|"+text.replace(/\s+/g," "));
+    const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+    snapshotId="snapshot-"+Array.from(digest.slice(0,16),v=>v.toString(16).padStart(2,"0")).join("");
+   }
+   const id=reference?.id||snapshotId;
    const prior=posts.get(id);
-   posts.set(id,{id,time:time??prior?.time??null,author:author||prior?.author||"",text:(body?.innerText||paragraphs.join("\n")||prior?.text||"").slice(0,5000),photos:[],url:"https://www.facebook.com"+path});
+   posts.set(id,{id,snapshotId,groupOnly:!reference,time:time??prior?.time??null,author:author||prior?.author||"",text:(body?.innerText||paragraphs.join("\n")||prior?.text||"").slice(0,5000),photos:[],url:reference?"https://www.facebook.com"+reference.path:location.origin+"/groups/"+location.pathname.split("/")[2]+"/"});
+  }
+  // A verified permalink is useful even if its surrounding card is unreadable.
+  for(const anchor of links){
+   const {id,path}=permalink(anchor);
+   if(!posts.has(id))posts.set(id,{id,time:null,author:"",text:"",photos:[],url:location.origin+path});
   }
   if(attempt===7)break;
   if(articles.length&&attempt%2===1)window.scrollBy(0,innerHeight);
