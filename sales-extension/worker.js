@@ -32,7 +32,7 @@ async function scan(){
    for(const p of result.posts){
     const prior=posts.get(p.id);
     if(!prior&&old.baseline&&p.time>=old.baseline)fresh.push(p);
-    posts.set(p.id,{...p,time:prior?.time??p.time,group:group.name});
+    posts.set(p.id,{...p,author:p.author||prior?.author||"",text:p.text||prior?.text||"",time:prior?.time??p.time,group:group.name});
    }
    await chrome.storage.local.set({[key]:{posts:[...posts.values()].sort((a,b)=>b.time-a.time).slice(0,250),baseline:old.baseline||(result.posts.length?started:null),checked:Date.now(),warning:result.warning}});
    if(config.alerts&&fresh.length){

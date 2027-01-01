@@ -1,15 +1,23 @@
 // Runs in the isolated world of the temporary group tab. Only inspect top-level posts.
 export async function capture(){
  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
- const posts=new Map();let skipped=0;
+ const posts=new Map();
+ const messageSelector='[data-ad-preview="message"],[data-ad-comet-preview="message"],[data-ad-rendering-role="story_message"],[data-ad-rendering-role="story_message_container"]';
+ function permalink(anchor){
+  const u=new URL(anchor.href);
+  if(u.origin!==location.origin || u.searchParams.has("comment_id") || u.searchParams.has("reply_comment_id"))return;
+  const parts=u.pathname.split("/").filter(Boolean);
+  if(parts[0]!=="groups" || !parts[1])return;
+  const id=["posts","permalink"].includes(parts[2])?parts[3]:u.searchParams.get("multi_permalinks");
+  if(id && /^\w+$/.test(id))return {id,path:"/groups/"+parts[1]+"/posts/"+id+"/"};
+ }
  for(let attempt=0;attempt<8;attempt++){
   if(!location.pathname.startsWith("/groups/"))return {error:"Open Facebook and check your sign-in."};
-  const articles=[...document.querySelectorAll('[role="article"]')].filter(a=>!a.parentElement.closest('[role="article"]'));
+  const articles=[...document.querySelectorAll('[role="article"],[role="feed"] > div')].filter(a=>!a.parentElement.closest('[role="article"]') && (a.matches('[role="article"]') || !a.querySelector('[role="article"]') && [...a.querySelectorAll('a[href]')].filter(permalink).map(permalink).every((p,i,list)=>p.id===list[0].id)));
   for(const article of articles){
-   const anchors=[...article.querySelectorAll("a[href]")].filter(a=>a.closest('[role="article"]')===article);
-   const link=anchors.find(a=>/^\/groups\/[^/]+\/(posts|permalink)\/\d+\/?$/.test(new URL(a.href).pathname)&&!/[?&](comment_id|reply_comment_id)=/.test(a.href));
-   if(!link)continue;
-   const path=new URL(link.href).pathname, id=path.split("/").filter(Boolean).pop();
+   const anchors=[...article.querySelectorAll("a[href]")].filter(a=>!a.closest('[role="article"]') || a.closest('[role="article"]')===article || !article.matches('[role="article"]')&&!a.closest('[role="article"]')?.parentElement.closest('[role="article"]'));
+   const link=anchors.find(a=>permalink(a));if(!link)continue;
+   const {path,id}=permalink(link);
    const stamp=link.querySelector("time,abbr[data-utime]")||link.closest("time,abbr[data-utime]");
    const label=link.getAttribute("aria-label")||link.title||link.textContent.trim();
    let time=stamp?.dateTime?Date.parse(stamp.dateTime):stamp?.dataset.utime?Number(stamp.dataset.utime)*1000:NaN;
@@ -18,14 +26,17 @@ export async function capture(){
     if(rel)time=Date.now()-Number(rel[1])*({s:1000,m:60000,h:3600000,d:86400000,w:604800000}[rel[2][0].toLowerCase()]);
     else if(/^just now$/i.test(label.trim()))time=Date.now();
    }
-   if(!Number.isFinite(time)||time>Date.now()+60000){skipped++;continue}
-   const body=article.querySelector('[data-ad-preview="message"],[data-ad-comet-preview="message"],[data-ad-rendering-role="story_message"]');
-   const photos=[...article.querySelectorAll('a[href*="/photo"] img')].filter(i=>i.closest('[role="article"]')===article).map(i=>i.currentSrc||i.src).filter(src=>/^https:\/\//.test(src)).slice(0,4);
-   posts.set(id,{id,time,text:(body?.innerText||"").slice(0,2500),photos,url:"https://www.facebook.com"+path});
+   if(!Number.isFinite(time)||time>Date.now()+60000)time=null;
+   const own=el=>!el.closest('[role="article"]') || el.closest('[role="article"]')===article;
+   const body=[...article.querySelectorAll(messageSelector)].find(own);
+   const author=[...article.querySelectorAll('h2 a,h3 a,h4 a,[data-ad-rendering-role="profile_name"] a,a[href*="/user/"],a[href*="profile.php?id="]')].filter(own).map(a=>a.textContent.trim()).find(Boolean);
+   const paragraphs=[...article.querySelectorAll('[dir="auto"]')].filter(el=>own(el)&&!el.querySelector('[dir="auto"]')&&!el.closest('a,button,[role="button"],h2,h3,h4,[role="heading"]')).map(el=>el.innerText?.trim()).filter(Boolean);
+   const prior=posts.get(id);
+   posts.set(id,{id,time:time??prior?.time??null,author:author||prior?.author||"",text:(body?.innerText||paragraphs.join("\n")||prior?.text||"").slice(0,5000),photos:[],url:"https://www.facebook.com"+path});
   }
   if(attempt===7)break;
   if(articles.length&&attempt%2===1)window.scrollBy(0,innerHeight);
   await wait(900);
  }
- return {posts:[...posts.values()],warning:skipped?"Some post times could not be read.":posts.size?"":"No readable dated posts. Check sign-in and group access."};
+ return {posts:[...posts.values()],warning:posts.size?"":"No post links were readable. Open the group in this Chrome profile to check access."};
 }
