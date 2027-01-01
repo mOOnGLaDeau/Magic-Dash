@@ -317,6 +317,18 @@ dialog h2 {margin-bottom:4px}
 .past-event > summary {padding:12px;min-height:44px;cursor:pointer;font-weight:650;border-bottom:1px solid var(--line)}
 .past-event > summary span {margin-inline-start:8px}
 .event-filters{display:flex;flex-wrap:wrap;gap:.5rem}.event-pill{display:grid;flex:1 1 9rem;min-width:0;border:1px solid var(--line);border-radius:2rem;background:var(--card);padding:.35rem 1rem}.event-pill[hidden]{display:none}.event-pill small{color:var(--muted)}.event-pill select{width:100%;min-width:0;border:0;background:var(--card);color:var(--text);font:inherit;padding:0;cursor:pointer}.event-pill:focus-within{outline:2px solid var(--accent)}
+
+.sale-card{background:#20232a;border:1px solid #444954;border-inline-start:5px solid var(--group-color);border-radius:12px;padding:16px 18px;margin:12px 0}
+.sale-group{margin:0;color:var(--group-color);font:700 16px/1.4 system-ui}
+.sale-meta{display:flex;gap:5px 16px;align-items:baseline;flex-wrap:wrap;color:#c4cad5;font-size:14px;margin-top:5px}
+.sale-card p{line-height:1.55;overflow-wrap:anywhere}.sale-card img{display:block;margin-bottom:10px}
+
+body[data-page=events]{--page-accent:#93c8ff}
+body[data-page=decks]{--page-accent:#a7dfab}
+body[data-page=play]{--page-accent:#f8c78b}
+body[data-page=sales]{--page-accent:#d8b7ff}
+body[data-page] .hero{border-inline-start:5px solid var(--page-accent);padding-inline-start:16px}
+body[data-page] .nav a[aria-current=page]{border-color:var(--page-accent);color:var(--page-accent);font-weight:750}
 </style>
 </head>
 <body>
@@ -1137,6 +1149,7 @@ function announce(message) {
 }
 function render() {
   const page = location.hash==="#sales" ? "#sales" : playRoute() ? "#play" : location.hash==="#decks" ? "#decks" : "#events";
+  document.body.dataset.page=page.slice(1);
   const headings = {
     "#events":["Events",""],
     "#decks":["Deck Tracker",""],

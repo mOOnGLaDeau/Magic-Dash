@@ -18,8 +18,18 @@
    const incomplete=data.posts.filter(p=>!p.text&&!p.detailPhoto);
    const more=document.createElement("details");
    if(incomplete.length)add("summary",incomplete.length+" links without a readable preview",more);
+   const groupNames=["MTG Market Hub Australia","Magic the Gathering Buy and Sell","MTG Australia Buy Swap Sell","MTG Trading Australia"];
+   const accents=["#9bd8ff","#f8c78b","#a7dfab","#d8b7ff"];
+   const dateFormat=new Intl.DateTimeFormat("en-AU",{dateStyle:"medium",timeStyle:"short"});
    for(const p of data.posts){
-    const card=add("article","",p.text||p.detailPhoto?root:more);card.className="panel";if(p.author)add("strong",p.author,card);add("p",p.group+" · "+(p.time?new Date(p.time).toLocaleString():p.firstSeen?"First seen "+new Date(p.firstSeen).toLocaleString()+" · post date unavailable":"Post date unavailable"),card);const body=add("p",p.text||"",card);body.style.whiteSpace="pre-wrap";
+    const card=add("article","",p.text||p.detailPhoto?root:more);card.className="panel sale-card";
+    card.style.setProperty("--group-color",accents[groupNames.indexOf(p.group)]||"#b8c7dc");
+    add("h2",p.group,card).className="sale-group";
+    const meta=add("div","",card);meta.className="sale-meta";
+    if(p.author)add("strong",p.author,meta);
+    const when=p.time||p.firstSeen;
+    if(when){const time=add("time",(p.time?"Posted ":"First seen ")+dateFormat.format(when),meta);time.dateTime=new Date(when).toISOString();}
+    const body=add("p",p.text||"",card);body.style.whiteSpace="pre-wrap";
     if(p.detailPhoto){const img=add("img","",card);img.src=p.detailPhoto;img.alt="Photo attached to this post";img.loading="lazy";img.referrerPolicy="no-referrer";img.style.maxWidth="100%";img.style.maxHeight="320px";}
     const a=add("a",p.groupOnly?"Open Facebook group":"Open Facebook post",card);a.href=p.url;a.target="_blank";a.rel="noopener noreferrer";
    }
